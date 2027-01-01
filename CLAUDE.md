@@ -108,6 +108,12 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 - `std.os.Libc` needs `ffi` in `package.blood`, whatever `caps` says. Not checked by `doctor`: a dependency with
   `allow_ffi: true` lets `main` call C without `ffi`.
 
+## Release
+
+1. Set the version in `blood/package.blood` and `node/package.json`, the tag in both READMEs, and add it to `CHANGELOG.md`. Merge.
+2. Tag that commit `vX.Y.Z` and create the GitHub release. `publish.yml` then uploads the npm package with the `NPM_TOKEN` secret, a stage-only token.
+3. Approve it with two-factor authentication: `npm stage list bloodify`, then `npm stage approve <stage-id>`. Only then is it live.
+
 ## Milestones
 
 1. `doctor` and the CLI skeleton.
