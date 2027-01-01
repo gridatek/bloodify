@@ -1,0 +1,40 @@
+namespace bloodify
+
+fn inside_error(file: str, folder: str) -> str needs { std.sys.Fs } {
+    try { refuse_inside(file, folder)?; "" } catch { UsageError { message } => message }
+}
+
+test "a held-out file inside the port folder is refused, through links too" {
+    provide { std.sys.MemFs } {
+        for path in ["/w/port/held", "/w/held", "/w/port-held/held"] {
+            std.sys.Fs.make_dir_all(std.path.parent(path))?
+            std.sys.Fs.write(path, [1u8])?
+        }
+        std.sys.Fs.symlink("/w/port", "/w/alias")?
+        std.sys.Fs.symlink("/w/port/held", "/w/link-in")?
+        std.sys.Fs.symlink("/w/held", "/w/port/link-out")?
+        for file in ["/w/port/held", "/w/alias/held", "/w/link-in", "/w/port/link-out", "/w/port/../port/held"] {
+            for folder in ["/w/port", "/w/alias"] { assert inside_error(file, folder).contains("is inside the --port folder") }
+        }
+        assert inside_error("/w/held", "/w/port") == ""
+        assert inside_error("/w/port-held/held", "/w/port") == ""
+        assert inside_error("/w/none", "/w/port") == "ENOENT: no such file or directory, realpath '/w/none'"
+    }
+}
+
+test "held-out cases that the trace has are refused, however they are written" {
+    let trace = recorded(Output { exit: 0.0, stdout: text(""), stderr: text("") }, 1)
+    let inputs = parse_inputs("{\"args\":[],\"stdin\":\"in\"}\n{\"stdin\":{\"b64\":\"aW4=\"},\"args\":[\"x\"]}", "held")?
+    let message = try { refuse_recorded(inputs, trace)?; "" } catch { UsageError { message } => message }
+    assert message == "held-out cases must not appear in the trace\nheld-out c2 is trace c1"
+}
+
+test "the report names what differs, not the values" {
+    let secret = Diff { field: "stdout", expected: text("secret"), actual: text("") }
+    let results = [
+        CaseResult { id: utf16("c1"), pass: true, fault: .None, diffs: [] },
+        CaseResult { id: utf16("c2"), pass: false, fault: .None, diffs: [secret] },
+        CaseResult { id: utf16("c3"), pass: false, fault: .Some("timed out after 5 ms"), diffs: [] },
+    ]
+    assert without_contents(results) == "c2: different stdout\nc3: timed out after 5 ms"
+}

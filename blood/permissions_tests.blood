@@ -1,0 +1,67 @@
+namespace bloodify
+
+/// What `excess` says about a workspace with these fields in two of its packages.
+fn judge_fields(port: str, helper: str, allow: [str]) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    with_temp_dir("bloodify-test-") { dir =>
+        make_dir("$dir/helper")?
+        write_file("$dir/workspace.blood", "Workspace { members: [\".\", \"helper\", \"c\"] }\n")?
+        make_dir("$dir/c")?
+        write_file("$dir/c/package.blood", "Package { name: \"c\", caps: [.Stdio] }\n")?
+        write_file("$dir/package.blood", "Package { name: \"port\", $port }\n")?
+        write_file("$dir/helper/package.blood", "Package { name: \"helper\", $helper }\n")?
+        let none: Vec<(str, str)> = []
+        excess(dir, allow, none)?.detail
+    }?
+}
+
+test "each permission is refused on its own, in every package of the workspace" {
+    provide { std.sys.Host } {
+        let fine = "caps: [.Env, .Stdio, .Tty, .Clock, .Random, .Scheduler], test_caps: []"
+        let none: Vec<str> = []
+        assert judge_fields(fine, fine, none)? == ""
+        for (fields, reason, allow) in [
+            ("caps: [.Fs]", "caps has .Fs. If the original needs it, run gate with --allow Fs", "Fs"),
+            ("caps: [.Net]", "caps has .Net. If the original needs it, run gate with --allow Net", "Net"),
+            ("caps: [.Process]", "caps has .Process. If the original needs it, run gate with --allow Process", "Process"),
+            ("caps: [.Db]", "caps has .Db. If the original needs it, run gate with --allow Db", "Db"),
+            ("caps: [.Env], ffi: Ffi {}", "ffi lets it call C code. If the original needs it, run gate with --allow Ffi", "Ffi"),
+            ("caps: [.Env], deps: [Dep { name: \"c\", allow_ffi: true }]", "allow_ffi lets c call C code. If the original needs it, run gate with --allow Ffi", "Ffi"),
+            ("caps: [.Env], test_caps: [.Fs]", "test_caps would let a test change the port or read files", ""),
+            ("caps: []", "package.blood must list its caps, such as caps: [.Env, .Stdio]", ""),
+            ("deps: []", "package.blood must list its caps, such as caps: [.Env, .Stdio]", ""),
+        ] {
+            assert judge_fields(fields, fine, none)? == "port: $reason"
+            assert judge_fields(fine, fields, none)? == "helper: $reason"
+            if allow != "" { assert judge_fields(fields, fields, [allow.clone()])? == "" }
+        }
+    }
+}
+
+test "reports without the fields that bloodify reads are unusable" {
+    for graph in ["{}", "null", r#"{"root":"/","members":[]}"#, r#"{"root":"/","members":[{}]}"#, r#"{"root":1,"members":[{"name":"a","dir":"."}]}"#] {
+        assert graph_of(parse_json(graph)?) is .None
+    }
+    for info in [
+        "{}", r#"{"caps":["Stdio"]}"#, r#"{"caps":["Stdio",1],"allow_ffi":false}"#, r#"{"caps":["Stdio"],"allow_ffi":"no"}"#,
+        r#"{"caps":[],"allow_ffi":false,"ffi_deps":null}"#,
+    ] {
+        assert info_of(parse_json(info)?) is .None
+    }
+    assert info_of(parse_json(r#"{"caps":[],"allow_ffi":false}"#)?) is .Some(_)
+}
+
+test "only an empty list grants nothing" {
+    for value in [":[]", " : [ ]", "// x\n: (( [ // .Fs ]\r ] ))", ":\u{A0}[]"] { assert is_empty_list(value) }
+    for value in ["", ":", ": [.Fs]", ": [ // ]\n .Fs]", "// : []", ": ([.Fs])"] { assert !is_empty_list(value) }
+}
+
+test "the repeated field is found where Blood says it is" {
+    let .Some(place) = place_of_repeat("./package.blood: 2:4: duplicate field `test_caps`, first") else { assert false; return }
+    assert place.line == 2 && place.column == 4
+    assert value_after_name("a\n\u{E9}\u{1F600} test_caps: 1", place) == Option.Some(": 1")
+    assert value_after_name("a\n\u{E9}\u{1F600} r#test_caps: 1", place) == Option.Some(": 1")
+    assert value_after_name("a\n\u{E9}\u{1F600} test_capsx: 1", place) is .None
+    assert place_of_repeat("2:4: duplicate field `caps`") is .None
+}

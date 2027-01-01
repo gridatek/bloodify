@@ -1,0 +1,46 @@
+namespace bloodify
+
+/// Call `use_it` with the path of a new folder that only this user can open, and remove the folder afterwards.
+///
+/// It is removed after a failure too, and after Ctrl-C, SIGTERM, SIGHUP or SIGQUIT. It stays after a trap or a SIGKILL.
+pub fn with_temp_dir<R>(prefix: str, use_it: |str| -> R from { use_it } fails E) -> R
+    needs { std.sys.Env, std.sys.Fs, std.sys.Random, std.sys.Signals }
+    fails { UsageError, E } {
+    // Between two programs nothing reads the signals, so one that arrives then ends Bloodify when this closes.
+    let signals = try { watch_signals()? } catch {
+        std.sys.IoError { kind, .. } => fail UsageError { message: "cannot watch for signals: ${error_name(kind)}" },
+    }
+    defer (signals.close() ?? ())
+    let path = new_temp_dir(prefix)?
+    errdefer (std.sys.Fs.remove_tree(path) ?? ())
+    let out = use_it(path)?
+    try { std.sys.Fs.remove_tree(path)? } catch {
+        std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, rm '$path'" },
+    }
+    out
+}
+
+const LETTERS: str = "abcdefghijklmnopqrstuvwxyz234567"
+
+fn new_temp_dir(prefix: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { UsageError } {
+    let random = try { std.sys.Random.bytes(16)? } catch {
+        std.os.Errno { code } => fail UsageError { message: "cannot get random bytes: error $code" },
+    }
+    let path = "${temp_root()}/$prefix"
+    for byte in random { path.push_byte(std.bytes.of_str(LETTERS)[(byte % 32).to_u64()] & 127) }
+    // Fails when anything has this name already, even a link.
+    try { std.sys.Fs.create_dir_mode(path, 0o700)? } catch {
+        std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, mkdir '$path'" },
+    }
+    path
+}
+
+/// Node's `os.tmpdir()`.
+fn temp_root() -> str needs { std.sys.Env } {
+    for name in ["TMPDIR", "TMP", "TEMP"] {
+        if variable(name) is .Some(path) && path != "" {
+            return if path.len() > 1 && path.ends_with("/") { path[..path.len() - 1].clone() } else { path }
+        }
+    }
+    "/tmp"
+}

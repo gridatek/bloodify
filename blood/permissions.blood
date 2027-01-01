@@ -1,0 +1,240 @@
+namespace bloodify
+
+/// What a port gets only when whoever runs `gate` allows it.
+pub const ALLOWABLE: [str; 5] = ["Fs", "Net", "Process", "Db", "Ffi"]
+
+/// Host access that lets a port neither run another program nor reach files.
+const HARMLESS: [str; 6] = ["Env", "Stdio", "Tty", "Clock", "Random", "Scheduler"]
+
+pub struct Member { name: str, dir: str }
+pub struct Graph { root: str, members: Vec<Member> }
+pub struct Info { caps: Vec<str>, allow_ffi: bool, ffi_deps: Vec<str> }
+
+/// Why the port could reach more than it is allowed to, or "" when it cannot. `fault` is set when Blood refuses the packages.
+pub struct Excess { detail: str, fault: bool }
+
+/// Covers every package in the port's workspace, because `blood test` runs the tests of all of them.
+/// Fails when Blood gives no usable answer.
+pub fn excess(port: str, allow: [str], env: [(str, str)]) -> Excess
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let graph = match ask_blood(port, ["pkg", "graph"], env)? {
+        .Refusal { why } => return Excess { detail: why, fault: true },
+        .Report { json } => graph_of(json),
+    }
+    let .Some(graph) = graph else { fail unusable("pkg graph") }
+    let folder = real_path(port)?
+    let found_port = for m in graph.members {
+        if real_path(join_path(graph.root, m.dir))? == folder { break true }
+    } else { false }
+    if !found_port { return Excess { detail: "$port is not a member of the workspace in ${graph.root}", fault: false } }
+
+    let found: Vec<str> = []
+    for m in graph.members {
+        let name = m.name.clone()
+        let info = match ask_blood(port, ["pkg", "info", name.clone()], env)? {
+            .Refusal { why } => return Excess { detail: why, fault: true },
+            .Report { json } => info_of(json),
+        }
+        let .Some(info) = info else { fail unusable("pkg info $name") }
+
+        // Blood reports `caps: []` and no `caps` alike, and no `caps` means no limit.
+        if info.caps.is_empty() { found.push("$name: package.blood must list its caps, such as caps: [.Env, .Stdio]") }
+        for cap in info.caps {
+            if !has(HARMLESS, cap) && !has(allow, cap) { found.push("$name: caps has .$cap${hint(cap)}") }
+        }
+        if !has(allow, "Ffi") {
+            if info.allow_ffi { found.push("$name: ffi lets it call C code${hint("Ffi")}") }
+            if !info.ffi_deps.is_empty() {
+                found.push("$name: allow_ffi lets ${std.text.join(info.ffi_deps, ", ")} call C code${hint("Ffi")}")
+            }
+        }
+        if grants_tests(read_file(join_path(join_path(graph.root, m.dir), "package.blood"))?, env)? {
+            found.push("$name: test_caps would let a test change the port or read files")
+        }
+    }
+    Excess { detail: std.text.join(found, "\n"), fault: false }
+}
+
+enum Answer {
+    Report { json: Json }
+    /// Blood says that a package is wrong.
+    Refusal { why: str }
+}
+
+fn ask_blood(cwd: str, args: [str], env: [(str, str)]) -> Answer
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let cmd: Vec<str> = ["blood"]
+    for arg in args { cmd.push(arg.clone()) }
+    cmd.push("--json")
+    let got = run(cmd, Input { args: [], stdin: [] }, RunOptions { timeout_ms: 0, env: env.to_vec(), cwd: cwd.clone() })?
+    let detail = problem(got, 0)
+    // Blood exits 1 when a package is wrong. Anything else, such as a pinned toolchain that is missing, says nothing about the port.
+    if got.ended == (Ended.Exit { code: 1 }) { return .Refusal { why: detail } }
+    let asked = std.text.join(args.to_vec(), " ")
+    if detail != "" { fail UsageError { message: "blood $asked failed, so the port was not judged\n$detail" } }
+    try { .Report { json: parse_json(std.text.from_utf8_lossy(got.stdout))? } } catch {
+        std.json.Bad { .. } => fail unusable(asked),
+    }
+}
+
+/// `blood pkg graph --json`, when it has what bloodify reads.
+pub fn graph_of(report: Json) -> Option<Graph> {
+    let .Some(root) = string_of(report.get("root")) else { return .None }
+    let .Some(.List { items }) = report.get("members") else { return .None }
+    if items.len() == 0 { return .None }
+    let members: Vec<Member> = []
+    for i in 0..items.len() {
+        let .Some(name) = string_of(items[i].get("name")) else { return .None }
+        let .Some(dir) = string_of(items[i].get("dir")) else { return .None }
+        members.push(Member { name, dir })
+    }
+    .Some(Graph { root, members })
+}
+
+/// `blood pkg info NAME --json`, when it has what bloodify reads.
+pub fn info_of(report: Json) -> Option<Info> {
+    let .Some(caps_json) = report.get("caps") else { return .None }
+    let .Some(caps) = strings(caps_json) else { return .None }
+    let .Some(.Bool { value: allow_ffi }) = report.get("allow_ffi") else { return .None }
+    let ffi_deps: Vec<str> = []
+    // Blood leaves ffi_deps out when there are none.
+    if report.get("ffi_deps") is .Some(deps) {
+        let .Some(names) = strings(deps) else { return .None }
+        ffi_deps = names
+    }
+    .Some(Info { caps, allow_ffi, ffi_deps })
+}
+
+fn string_of(value: Option<view Json>) -> Option<str> {
+    if value is .Some(.Text { units }) { .Some(utf8(units)) } else { .None }
+}
+
+/// Whether a manifest that Blood accepts has a `test_caps` that is not empty. No report shows that field, and searching the
+/// text for it would trip over strings and comments. So add the field once more, and let Blood say whether and where it repeats.
+fn grants_tests(source: str, env: [(str, str)]) -> bool
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    // Blood does not count a byte order mark as a column.
+    let manifest = if source.starts_with("\u{FEFF}") { source[3..].clone() } else { source.clone() }
+    with_temp_dir("bloodify-manifest-") { dir =>
+        // The package opens at the first brace where Blood sees two added fields. An earlier one is in a comment, and adding
+        // no newline keeps the addition in there too.
+        let from: u64 = 0
+        while std.text.find_sub_in(manifest, from, manifest.len(), "{") is .Some(brace) {
+            from = brace + 1
+            let before: str = manifest[..from].clone()
+            let after: str = manifest[from..].clone()
+            if repeated_field(dir, "${before}test_caps: [], test_caps: [],$after", env)? is .None { continue }
+            let text = "${before}test_caps: [],$after"
+            let .Some(place) = repeated_field(dir, text, env)? else { return false }
+            let .Some(value) = value_after_name(text, place) else { break }
+            return !is_empty_list(value)
+        }
+        fail unusable("pkg graph")
+    }?
+}
+
+@derive(Copy)
+struct Place { line: u64, column: u64 }
+
+/// Where Blood says that `test_caps` repeats in this manifest.
+fn repeated_field(dir: str, manifest: str, env: [(str, str)]) -> Option<Place>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    write_file("$dir/package.blood", manifest)?
+    match ask_blood(dir, ["pkg", "graph"], env)? {
+        .Report { .. } => .None,
+        .Refusal { why } => place_of_repeat(why),
+    }
+}
+
+/// Reads `: LINE:COLUMN: duplicate field `test_caps``.
+fn place_of_repeat(why: str) -> Option<Place> {
+    let marker = ": duplicate field `test_caps`"
+    let from: u64 = 0
+    while std.text.find_sub_in(why, from, why.len(), marker) is .Some(at) {
+        from = at + 1
+        let parts = why[..at].clone().split(":")
+        let n = parts.len()
+        if n < 3 || !parts[n - 2].starts_with(" ") { continue }
+        let .Some(line) = digits(parts[n - 2][1..]) else { continue }
+        let .Some(column) = digits(parts[n - 1]) else { continue }
+        return .Some(Place { line, column })
+    }
+    .None
+}
+
+fn digits(given: str) -> Option<u64> {
+    if given == "" || given.len() > 9 { return .None }
+    let out: u64 = 0
+    for byte in std.bytes.of_str(given) {
+        if byte < '0' || byte > '9' { return .None }
+        out = out * 10 + (byte - '0').to_u64()
+    }
+    .Some(out)
+}
+
+/// What follows the field name at `place`, where Blood counts columns in code points.
+fn value_after_name(text: str, place: Place) -> Option<str> {
+    let line: u64 = 1
+    let column: u64 = 1
+    let at: u64 = 0
+    for c in text.chars() {
+        if line == place.line && column == place.column { break }
+        let code: u32 = c
+        at += utf8_len(code)
+        column += 1
+        if code == '\n' {
+            line += 1
+            column = 1
+        }
+    }
+    let rest: str = text[at..].clone()
+    if rest.starts_with("r#") { rest = rest[2..].clone() }
+    if !rest.starts_with("test_caps") { return .None }
+    rest = rest[9..].clone()
+    if rest != "" {
+        let next = std.bytes.of_str(rest)[0]
+        let lower = next | 0x20
+        if next == '_' || (next >= '0' && next <= '9') || (lower >= 'a' && lower <= 'z') { return .None }
+    }
+    .Some(rest)
+}
+
+/// Whether the field's value is `[]`, which may be in parentheses and have spaces and comments around each part.
+fn is_empty_list(value: str) -> bool {
+    let rest = skip_space(value)
+    if !rest.starts_with(":") { return false }
+    rest = skip_space(rest[1..])
+    while rest.starts_with("(") { rest = skip_space(rest[1..]) }
+    rest.starts_with("[") && skip_space(rest[1..]).starts_with("]")
+}
+
+fn skip_space(text: str) -> str {
+    let rest: str = js_trim_start(text)
+    while rest.starts_with("//") {
+        // Blood ends a comment at \r or \n.
+        let bytes = std.bytes.of_str(rest)
+        let end: u64 = 2
+        while end < bytes.len() && bytes[end] != '\r' && bytes[end] != '\n' { end += 1 }
+        rest = js_trim_start(rest[end..])
+    }
+    rest
+}
+
+fn has(list: [str], wanted: str) -> bool {
+    for i in 0..list.len() {
+        if list[i] == wanted { return true }
+    }
+    false
+}
+
+fn unusable(asked: str) -> UsageError {
+    UsageError { message: "blood $asked did not answer as bloodify expects, so the port was not judged. Run bloodify doctor" }
+}
+
+fn hint(cap: str) -> str {
+    if has(ALLOWABLE, cap) { ". If the original needs it, run gate with --allow $cap" } else { ", which gate does not know" }
+}

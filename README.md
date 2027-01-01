@@ -26,9 +26,9 @@ None of these commands check file or network side effects.
 
 ## The Blood version
 
-A version of Bloodify written in Blood is in progress in [`blood/`](blood). It has `record` and `replay`, and reads the same traces as the Node version. `doctor` and `gate` are not there yet. The plan and the differences from Node are in [docs/blood-cli.md](docs/blood-cli.md).
+A version of Bloodify written in Blood is in [`blood/`](blood). It has every command and passes the same tests as the Node version. The plan and the differences from Node are in [docs/blood-cli.md](docs/blood-cli.md).
 
-Known limit: Ctrl-C stops Bloodify but not the program it is running, which goes on in the background. The Node version stops both.
+Known limit: if Bloodify itself crashes (exit 101) or is killed with `kill -9`, a private `bloodify-` folder stays in the temporary folder.
 
 ## Start a port
 

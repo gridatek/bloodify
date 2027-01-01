@@ -1,0 +1,140 @@
+namespace bloodify
+
+/// `port` is the folder of the Blood package, `held_out` an input file that the porting agent must not have seen,
+/// and `allow` holds the names from `ALLOWABLE` that the port may use.
+pub struct GateOptions { port: str, held_out: str, ignore_stderr: bool, allow: Vec<str> }
+
+/// Judge a port step by step. Returns false when the port fails, and fails when it cannot be judged.
+pub fn gate(trace: Trace, options: GateOptions) -> bool
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
+    fails { Interrupted, UsageError } {
+    let port = options.port.clone()
+    let held_out = options.held_out.clone()
+    if !is_there(join_path(port, "package.blood")) { fail UsageError { message: "--port $port: no package.blood there" } }
+    refuse_inside(held_out, port)?
+    let inputs = parse_inputs(read_file(held_out)?, held_out)?
+    refuse_recorded(inputs, trace)?
+    with_temp_dir("bloodify-gate-") { dir => judge_port(trace, options, inputs, "$dir/port")? }?
+}
+
+/// `program` is where the fresh build of the port goes.
+fn judge_port(trace: Trace, options: GateOptions, inputs: [Given], program: str) -> bool
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
+    fails { Interrupted, UsageError } {
+    let env: Vec<(str, str)> = [("BLOOD_NO_VERDICT_CACHE", "1")]
+
+    // Comes before any of the port's code runs, since a test that can write files could change the port.
+    let Excess { detail, fault } = excess(options.port, options.allow, env)?
+    if !step("permissions", detail) {
+        if fault { refuse_broken_toolchain()? }
+        return false
+    }
+    if !options.allow.is_empty() {
+        print("warn --allow ${std.text.join(options.allow, ", ")}: gate cannot tell how the port uses this, so review it before you trust a pass")
+    }
+
+    for name in ["check", "test", "build"] {
+        let cmd: Vec<str> = ["blood", name.clone()]
+        if name == "build" {
+            cmd.push("-o")
+            cmd.push(program.clone())
+        }
+        // No time limit: Blood limits each test itself, and a large port may build for long.
+        let got = run(cmd, Input { args: [], stdin: [] }, RunOptions { timeout_ms: 0, env: env.clone(), cwd: options.port.clone() })?
+        if !step("blood $name", problem(got, 0)) {
+            refuse_broken_toolchain()?
+            return false
+        }
+    }
+
+    // Comes before the port's replay, so that a wrong folder or a changed original is not blamed on the port.
+    let drift = replay(trace, trace.header.cmd, options.ignore_stderr)?
+    if count_failed(drift) > 0 {
+        fail UsageError {
+            message: "the original no longer reproduces the trace. Run gate in the folder where you ran record, or record again\n${format_results(drift)}",
+        }
+    }
+
+    let replayed = replay(trace, [program.clone()], options.ignore_stderr)?
+    let report = if count_failed(replayed) > 0 { format_results(replayed) } else { "" }
+    let passed = step("replay of ${count(trace.cases.len())}", report)
+    if options.ignore_stderr { warn_exits(trace) }
+    if !passed { return false }
+
+    let held = record(inputs, trace.header)?
+    if !held.rejected.is_empty() {
+        fail UsageError { message: "the original is unusable on the held-out inputs\n${std.text.join(held.rejected, "\n")}" }
+    }
+    let unseen = without_contents(replay(held.trace, [program.clone()], options.ignore_stderr)?)
+    let ok = step("held-out replay of ${count(inputs.len())}", unseen)
+    if options.ignore_stderr { warn_exits(held.trace) }
+    ok
+}
+
+fn step(name: str, detail: str) -> bool needs { std.sys.Stdio } {
+    let passed = detail == ""
+    print(format_checks([Check { name: name.clone(), status: if passed { .Ok } else { .Fail }, detail: detail.clone() }]))
+    passed
+}
+
+fn warn_exits(trace: Trace) needs { std.sys.Stdio } {
+    let ids: Vec<str> = []
+    for i in 0..trace.cases.len() {
+        if trace.cases[i].out.exit == 1.0 { ids.push(utf8(trace.cases[i].id)) }
+    }
+    if ids.is_empty() { return }
+    print("warn the original exits 1 in ${std.text.join(ids, ", ")}: with --ignore stderr, a port that crashes there can pass")
+}
+
+/// An agent that works in the port folder could read the held-out answers there.
+fn refuse_inside(file: str, folder: str) needs { std.sys.Fs } fails { UsageError } {
+    let root = real_path(folder)?
+    // A link counts as inside when either the link or its target is.
+    for place in [real_path(file)?, real_place(file)?] {
+        if place == root || root == "/" || place.starts_with("$root/") {
+            fail UsageError { message: "--held-out $file is inside the --port folder, where the porting agent can read it" }
+        }
+    }
+}
+
+fn refuse_recorded(inputs: [Given], trace: Trace) fails { UsageError } {
+    let recorded: Map<str, str> = Map.new()
+    for i in 0..trace.cases.len() { recorded.insert(key_of(trace.cases.view_of()[i].given), "trace ${utf8(trace.cases[i].id)}") }
+    let seen: Vec<str> = []
+    for i in 0..inputs.len() {
+        let id = recorded.get(key_of(inputs[i])) ?? ""
+        if id != "" { seen.push("held-out c${i + 1} is $id") }
+    }
+    if seen.is_empty() { return }
+    fail UsageError { message: "held-out cases must not appear in the trace\n${std.text.join(seen, "\n")}" }
+}
+
+/// The same for two cases with the same arguments and the same bytes on stdin, however the file spells them.
+fn key_of(given: Given) -> str { "${stringify(given.args)}${stringify(encode(decode(given.stdin)))}" }
+
+/// Without this, a missing Clang would read as a bug in the port.
+fn refuse_broken_toolchain()
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let broken: Vec<Check> = []
+    for check in move doctor("blood", DOCTOR_TIMEOUT)? {
+        if check.status != .Ok { broken.push(check) }
+    }
+    if broken.is_empty() { return }
+    fail UsageError { message: "the Blood toolchain itself fails bloodify doctor, so the port was not judged\n${format_checks(broken)}" }
+}
+
+/// Names what differs but not the values, so that gate output does not give held-out answers away.
+fn without_contents(results: [CaseResult]) -> str {
+    let lines: Vec<str> = []
+    for i in 0..results.len() {
+        if results[i].pass { continue }
+        let fields: Vec<str> = []
+        for j in 0..results[i].diffs.len() { fields.push(results[i].diffs[j].field.clone()) }
+        let why = if results[i].fault is .Some(fault) { fault.clone() } else { "different ${std.text.join(fields, ", ")}" }
+        lines.push("${utf8(results[i].id)}: $why")
+    }
+    std.text.join(lines, "\n")
+}
+
+fn count(cases: u64) -> str { if cases == 1 { "1 case" } else { "$cases cases" } }

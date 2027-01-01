@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -15,7 +17,9 @@ const BLOOD = [join(cwd, "bloodify")];
 
 function bloodify([bin = "", ...entry]: string[], args: string[], env = {}) {
   const r = spawnSync(bin, [...entry, ...args], { cwd, encoding: "latin1", env: { ...process.env, ...env } });
-  return { exit: r.status, stdout: r.stdout, stderr: r.stderr };
+  // The folders that doctor and gate make have random names.
+  const named = (text: string) => text.replace(/bloodify-(doctor|gate|manifest)-\w+/g, "bloodify-$1-X");
+  return { exit: r.status, stdout: named(r.stdout), stderr: named(r.stderr) };
 }
 
 /** Run both versions, and return what both did. */
@@ -36,12 +40,13 @@ const differs = (id: string, expected: unknown, got: unknown, exit = 0) => ({
   type: "case", id, args: [], stdin: got, out: { exit, stdout: expected, stderr: "" },
 });
 
-describe("the two versions", { skip: noBlood }, () => {
-  before(() => {
-    const r = spawnSync("blood", ["build", "-o", BLOOD[0]!], { cwd: join(import.meta.dirname, "../blood"), encoding: "utf8" });
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-  });
+before(() => {
+  if (noBlood) return;
+  const r = spawnSync("blood", ["build", "-o", BLOOD[0]!], { cwd: join(import.meta.dirname, "../blood"), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});
 
+describe("the two versions", { skip: noBlood }, () => {
   test("write the same trace, and each replays the other's", () => {
     write(
       "in.jsonl",
@@ -148,5 +153,173 @@ describe("the two versions", { skip: noBlood }, () => {
     }
     const printed = same(["record", "--inputs", "one.jsonl", "--out", "/dev/fd/1", "--", "true"]);
     assert.match(printed.stdout + printed.stderr, /header|ENXIO/);
+  });
+
+  /** A folder that holds only this program as `blood`, to use as PATH. */
+  function fakeBlood(name: string, script: string): { PATH: string } {
+    mkdirSync(join(cwd, name));
+    writeFileSync(join(cwd, name, "blood"), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(cwd, name, "blood"), 0o755);
+    return { PATH: `${join(cwd, name)}:/usr/bin:/bin` };
+  }
+
+  test("print the same doctor report", () => {
+    assert.equal(same(["doctor"]).exit, 0);
+    assert.equal(same(["doctor"], { PATH: cwd }).exit, 2);
+    const builds = 'if [ "$3" = -o ]; then printf "#!/bin/sh\\n" > "$4"; chmod +x "$4"; fi';
+    for (const [name, script] of [
+      ["agrees", `echo fake; ${builds}`],
+      ["refuses", 'echo "é 😀 fake"; [ "$1" = --version ] && exit; printf "\\nbad \\377\\n\\n more \\n" >&2; exit 1'],
+      ["builds-nothing", "echo fake"],
+      ["dies", 'echo fake; [ "$1" = --version ] || kill -KILL $$'],
+      ["broken", "echo no; exit 3"],
+      ["empty-reports", 'case "$*" in *--json) echo "{}";; *) echo fake;; esac'],
+      ["null-reports", 'case "$*" in *--json) echo null;; *) echo fake;; esac'],
+      ["cut-reports", 'case "$*" in *--json) echo "{";; *) echo fake;; esac'],
+      ["good-reports", `case "$*" in
+        "test --json") echo '{"ok":true,"passed":1,"exit_code":0}';;
+        "pkg graph --json") echo '{"root":"/","members":[{"name":"c","dir":"c"},{"name":"probe","dir":"."}]}';;
+        "pkg info"*) echo '{"caps":["Stdio"],"allow_ffi":true,"ffi_deps":["c"]}';;
+        *) echo fake;; esac`],
+    ] as const) {
+      assert.equal(same(["doctor"], fakeBlood(`doctor-${name}`, script)).exit, 2, name);
+    }
+  });
+
+  /** A copy of examples/slug with its trace, in `cwd`. */
+  function slug(name: string, edits: [file: string, from: string, to: string][] = []): void {
+    cpSync(join(import.meta.dirname, "../examples/slug"), join(cwd, name), { recursive: true });
+    const args = ["record", "--inputs", `${name}/in.jsonl`, "--out", `${name}/trace.jsonl`, "--", process.execPath, `${name}/slug.mjs`];
+    assert.equal(bloodify(NODE, args).exit, 0);
+    for (const [file, from, to] of edits) {
+      const text = readFileSync(join(cwd, name, file), "utf8");
+      assert.ok(text.includes(from), `${file} has no ${from}`);
+      writeFileSync(join(cwd, name, file), text.replace(from, () => to));
+    }
+  }
+  const gate = (name: string, ...extra: string[]) =>
+    ["gate", `${name}/trace.jsonl`, "--port", `${name}/port`, "--held-out", `${name}/held.jsonl`, ...extra];
+
+  test("print the same gate report", () => {
+    const main = "port/main.blood";
+    const manifest = "port/package.blood";
+    const caps = "caps: [.Env, .Stdio]";
+    slug("passes");
+    assert.equal(same(gate("passes")).exit, 0);
+    assert.equal(same(gate("passes", "--allow", "Fs", "--allow", "Net", "--ignore", "stderr")).exit, 0);
+    for (const [name, exit, ...edits] of [
+      ["fails-check", 1, [main, "let gap = false", 'let gap: bool = "no"']],
+      ["fails-build", 1, [manifest, '    entry: "slug.main"\n', ""]],
+      ["fails-replay", 1, [main, "slug: empty result", "slug: 😀 nothing left"]],
+      ["fails-held-out", 1, [main, "let gap = false", 'if std.os.args().len() > 1 { std.sys.Stdio.eprintln("no") }\n    let gap = false']],
+      ["asks-for-all", 1, [manifest, caps, 'caps: [.Fs, .Net, .Process, .Db], ffi: Ffi {}, test_caps: [.Fs]']],
+      ["bad-manifest", 1, [manifest, caps, "caps: [.Bogus]"]],
+      ["pinned", 2, [manifest, caps, `${caps}, toolchain: "9.9.9"`]],
+      ["changed-original", 2, ["slug.mjs", "slug: empty result", "slug: changed since"]],
+      ["unstable-original", 2, ["held.jsonl", "{", '{"args":["--pid"],"stdin":"a"}\n{']],
+      ["bad-held-out", 2, ["held.jsonl", "{", "[]\n{"]],
+      ["no-cases", 2, ["trace.jsonl", '"type":"header"', '"type":"other"']],
+    ] as [string, number, ...[string, string, string][]][]) {
+      slug(name, edits);
+      if (name === "unstable-original") {
+        // Only the held-out case is unstable, so the trace still replays.
+        writeFileSync(join(cwd, name, "slug.mjs"), 'if (process.argv[2] === "--pid") console.log(process.pid);\n' + bytes(`${name}/slug.mjs`).replace(/^#!.*\n/, ""), "latin1");
+      }
+      const r = same(gate(name), { BLOOD_TOOLCHAIN_AUTO: "0" });
+      assert.equal(r.exit, exit, name + r.stdout + r.stderr);
+      assert.match(r.stdout, /note: file and network side effects are not checked\n$/);
+    }
+  });
+
+  test("give the same message when gate cannot start", () => {
+    slug("refused");
+    symlinkSync("refused/port", join(cwd, "alias"));
+    symlinkSync("nowhere", join(cwd, "dangling"));
+    symlinkSync("refused/held.jsonl", join(cwd, "link-to-held"));
+    cpSync(join(cwd, "refused/held.jsonl"), join(cwd, "refused/port/held.jsonl"));
+    symlinkSync("../held.jsonl", join(cwd, "refused/port/link-out"));
+    const held = (path: string, port = "refused/port") => ["gate", "refused/trace.jsonl", "--held-out", path, "--port", port];
+    // No blood here, so a command line that gets that far says so.
+    const env = { PATH: cwd };
+    for (const args of [
+      ["gate"], ["gate", "-x"], ["gate", "--fast"], ["gate", "x", "--port"], ["gate", "x", "--port", "--held-out"],
+      gate("refused", "--allow", "Stdio"), gate("refused", "--allow", ""), gate("refused", "--ignore", "stdout"), gate("refused", "extra"),
+      gate("refused"), gate("missing"), held("refused/held.jsonl", "alias"), held("refused/held.jsonl", "refused"), held("refused/held.jsonl", "dangling"),
+      held("link-to-held"), held("refused/../refused/held.jsonl"), held("./refused//held.jsonl"), held(join(cwd, "refused/held.jsonl")),
+      held("refused/port/held.jsonl"), held("alias/held.jsonl"), held("alias/../port/held.jsonl"), held("refused/port/link-out"),
+      held("refused/port/held.jsonl", "alias/"), held("refused/port"), held("refused/port/"), held("refused/port/.."), held("."), held("/"),
+      held("nowhere"), held("dangling"), held("refused/held.jsonl/"), held("refused/held.jsonl/x"), held(""), held("refused/in.jsonl"),
+    ]) {
+      assert.equal(same(args, env).exit, 2, args.join(" "));
+    }
+  });
+});
+
+describe("the Blood version", { skip: noBlood }, () => {
+  const tmp = join(cwd, "tmp");
+  before(() => mkdirSync(tmp));
+
+  /** Start it with `blood` replaced by a script that reports, then hangs. Send `signal` once it does. */
+  async function interrupt(args: string[], signal: NodeJS.Signals, prefix: string[] = []) {
+    const started = join(cwd, "started");
+    rmSync(started, { force: true });
+    const env = { ...process.env, TMPDIR: tmp, PATH: `${join(cwd, "hangs")}:${process.env.PATH}`, STARTED: started };
+    const [bin = "", ...rest] = [...prefix, ...BLOOD, ...args];
+    const child = spawn(bin, rest, { cwd, env, stdio: "ignore" });
+    const ended = new Promise<number | null>((resolve) => child.on("close", resolve));
+    while (!existsSync(started) || readFileSync(started, "utf8") === "") await new Promise((resolve) => setTimeout(resolve, 10));
+    const [running, modes] = readFileSync(started, "utf8").trim().split("\n") as [string, string];
+    child.kill(signal);
+    return { child, ended, running: Number(running), modes };
+  }
+  /** What Bloodify left in TMPDIR. Blood itself leaves a `blood-publish` folder there. */
+  const left = () => readdirSync(tmp).filter((name) => name.startsWith("bloodify-"));
+  const alive = (pid: number): boolean => {
+    try {
+      // A zombie has ended, and only waits for its parent.
+      return !/^State:\s+Z/m.test(readFileSync(`/proc/${pid}/status`, "utf8"));
+    } catch {
+      return false;
+    }
+  };
+
+  test("stops its program and removes its private folder on every signal that asks it to stop", async () => {
+    mkdirSync(join(cwd, "hangs"));
+    writeFileSync(join(cwd, "hangs/blood"), '#!/bin/sh\n[ "$1" = --version ] && echo fake && exit\nmode=$(stat -c %a "$TMPDIR"/*)\nprintf "%s\\n%s\\n" $$ "$mode" > "$STARTED.new"\nmv "$STARTED.new" "$STARTED"\nexec sleep 60\n');
+    chmodSync(join(cwd, "hangs/blood"), 0o755);
+    for (const [signal, exit] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129], ["SIGQUIT", 131]] as const) {
+      const { ended, running, modes } = await interrupt(["doctor"], signal);
+      assert.equal(await ended, exit, signal);
+      assert.equal(modes, "700");
+      assert.deepEqual(left(), [], signal);
+      assert.equal(alive(running), false, signal);
+    }
+    writeFileSync(join(cwd, "hang.sh"), 'echo $$ > "$STARTED"; exec sleep 60\n');
+    const replaying = await interrupt(["replay", "plain.jsonl", "--", "sh", "hang.sh"], "SIGINT");
+    assert.equal(await replaying.ended, 130);
+    assert.equal(alive(replaying.running), false);
+  });
+
+  test("keeps running when it was started to ignore a signal", async () => {
+    const { child, ended } = await interrupt(["doctor"], "SIGHUP", ["nohup"]);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(child.exitCode, null);
+    child.kill("SIGTERM");
+    assert.equal(await ended, 143);
+    assert.deepEqual(left(), []);
+  });
+
+  test("leaves no folder behind, whatever the outcome", () => {
+    const env = { TMPDIR: tmp, BLOOD_TOOLCHAIN_AUTO: "0" };
+    for (const [name, exit] of [["passes", 0], ["fails-check", 1], ["fails-replay", 1], ["fails-held-out", 1], ["asks-for-all", 1], ["pinned", 2], ["changed-original", 2], ["unstable-original", 2]] as const) {
+      const args = ["gate", `${name}/trace.jsonl`, "--port", `${name}/port`, "--held-out", `${name}/held.jsonl`];
+      assert.equal(bloodify(BLOOD, args, env).exit, exit, name);
+      assert.deepEqual(left(), [], name);
+    }
+    assert.equal(bloodify(BLOOD, ["doctor"], env).exit, 0);
+    assert.deepEqual(left(), []);
+    const nowhere = bloodify(BLOOD, ["doctor"], { TMPDIR: join(cwd, "nowhere") });
+    assert.equal(nowhere.exit, 2);
+    assert.match(nowhere.stderr, /^bloodify: ENOENT: no such file or directory, mkdir /);
   });
 });

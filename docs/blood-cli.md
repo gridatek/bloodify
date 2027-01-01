@@ -22,7 +22,8 @@ Both must pass the shared tests, so a new feature is not done until both have it
 
 ```
 blood/   Blood package "bloodify": package.blood main.blood args.blood json.blood trace.blood run.blood
-         record.blood replay.blood doctor.blood permissions.blood gate.blood, each with *_tests.blood
+         record.blood replay.blood files.blood temp.blood doctor.blood permissions.blood gate.blood,
+         with *_tests.blood
 node/    Node reference, with its unit tests
 test/    cli.test.ts, gate.test.ts and slug.test.ts run against either version
          versions.test.ts runs both and compares them byte for byte
@@ -40,13 +41,6 @@ One pull request each. Every step must leave CI green.
 5. **Switch.** CI runs the shared tests against both versions with nothing skipped. README documents the Blood version first and npm as the alternative. Update CLAUDE.md (stack, layout).
 
 Also in step 3: record the Node version on a few `bloodify replay` command lines, and `gate` the Blood version on them with `--allow Fs --allow Process`. That is Bloodify checking its own port. CI does this in `test/self`.
-
-Waiting for step 4, because they need `doctor` or `gate`:
-
-- `test/cli.test.ts`: "doctor exits 2 without a toolchain, and --help exits 0". The other five tests pass. CI fails when another one fails, and also when this one starts to pass.
-- `test/gate.test.ts` and `test/slug.test.ts`: all tests.
-
-Until then, `doctor` and `gate` in the Blood version say that they are not there yet and exit 2.
 
 ## What `run` must do
 
@@ -70,7 +64,7 @@ Run on 0.0.30, Linux x86-64, next to `node/src/run.ts` with the same 69 commands
 
 - The timeout fires when the program exits but its child holds stdout open, and keeps the output so far.
 - On a timeout, `abort` also kills what the program started. Node leaves it running. After a normal exit, both leave it running.
-- That own process group has a cost: Ctrl-C stops Bloodify but not the program it is running. With Node it stops both.
+- The program runs in its own process group, so Ctrl-C does not reach it. Bloodify watches for the signal and stops the program.
 - Values that are not UTF-8 can be passed on the way Node does it, with U+FFFD for the bad bytes. `Command.env` cannot pass the exact bytes.
 - Signal names match for every signal tested, 1 to 31 without the stop signals, and 34, 40 and 64. Like Node, the real-time ones have no name. Both the names in `run.blood` and these checks assume Linux numbering: on macOS, for example, signal 10 is `SIGBUS`, not `SIGUSR1`.
 - Error names match for `ENOENT`, `EACCES` and `ENOTDIR`.
@@ -102,11 +96,20 @@ Known differences. `record` cannot write such a trace, so they need one written 
 - **JSON nested more than 1000 levels deep.** Node reads it. Blood says `not valid JSON`. This is a limit in `json.blood`, because its reader calls itself for each level.
 - **A NUL byte in an argument or a variable.** Both exit 2, with a different message, as above.
 
-## Check early
+## Checked for `doctor`, `permissions` and `gate`
 
-This belongs to step 4 and has not been run.
+Run on 0.0.30, Linux x86-64. The reports match the Node version byte for byte, except for the random names of temporary folders.
 
-- Do `std.sys.Fs` or the standard library resolve links (`realpath`) and create private temp folders? `gate` needs both. `std.test.TempDir` exists, but it is meant for tests.
+- **Links resolve as in Node.** `std.sys.Fs.resolve` gave the same path as `realpathSync.native` for every existing path tried. It accepts a path whose end is missing, so `real_path` checks that it is there.
+- **Temporary folders are private.** `create_dir_mode` creates them with mode 0700 in one step, and fails if the name is taken, even by a link. The name has 80 random bits.
+- **They are removed** on success, on every failure, and on Ctrl-C, SIGTERM, SIGHUP and SIGQUIT. `remove_tree` does not follow links.
+
+Differences from Node:
+
+- **A trap leaves the folder behind.** A trap is a crash in Bloodify itself (exit 101), and it ends a Blood program at once. We agreed to accept this. Nothing can clean up after SIGKILL, in either version.
+- **On a signal, Blood stops the running program, removes its folder and exits with 128 plus the signal number.** Node dies at once and leaves its folder. A signal that Bloodify was started to ignore, as under `nohup`, stays ignored in both.
+- **A link whose target is not valid UTF-8 is refused** with `EINVAL`, where Node follows it. `gate` then exits 2.
+- **On macOS** a signal between two programs can be missed, because its signals are only seen while something watches for them. Not run there.
 
 ## Done when
 

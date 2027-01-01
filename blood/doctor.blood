@@ -1,0 +1,276 @@
+namespace bloodify
+
+@derive(Copy, std.Eq, std.Show)
+pub enum Status { Ok, Fail, Skip }
+pub struct Check { name: str, status: Status, detail: str }
+
+/// How long one command may take.
+pub const DOCTOR_TIMEOUT: u64 = 60_000
+
+const SIGNATURE: str = "needs { Source } fails { Empty }"
+const SWAPPED: str = "fails { Empty } needs { Source }"
+
+const PROBE: str = r#"namespace probe
+
+@derive(Copy, Show) pub struct Empty { code: u64 }
+
+pub service Source { fn get() -> u64 }
+
+layer Source.Fake: Source { fn get() -> u64 { 41 } }
+
+pub fn next(step: u64) -> u64 needs { Source } fails { Empty } {
+    if step == 0 { fail Empty { code: 1 } }
+    Source.get() + step
+}
+
+test "uses the fake" {
+    provide { Source.Fake } { assert next(1)? == 42 }
+}
+
+namespace probe.trap
+
+pub fn main() {
+    let xs: Vec<u64> = []
+    let n = xs.len()
+    let _ = xs[n]
+}
+
+namespace probe.failure
+
+pub fn main() fails { probe.Empty } { fail probe.Empty { code: 1 } }
+"#
+
+const EXPORT: str = r#"namespace probe
+
+@derive(Copy, Show) pub struct Empty { code: u64 }
+
+@export("probe_id") pub fn id(x: i32) -> i32 { x }
+"#
+
+const CALLS_MAIN: str = r#"
+namespace probe.helper
+
+fn helper() { probe.trap.main() }
+"#
+
+const NO_FAKE: str = r#"
+namespace probe.nofake
+
+test "no fake" { let _ = std.sys.Fs.exists("/")? }
+"#
+
+const HOST: str = r#"namespace probe
+
+pub fn main() fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
+    provide { std.sys.Host } {
+        let _ = std.sys.Fs.read_text("package.blood")?
+        let _ = std.sys.Process.run(std.sys.command("true"))?
+    }
+}
+"#
+
+const LIBC: str = r#"namespace probe
+
+pub fn main() fails { std.os.Errno } {
+    provide { std.os.Libc } { let _ = std.os.Libc.open("package.blood", 0, 0u32)? }
+}
+"#
+
+/// Check each Blood fact that CLAUDE.md lists against the toolchain `blood`.
+pub fn doctor(blood: str, timeout_ms: u64) -> Vec<Check>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    with_temp_dir("bloodify-doctor-") { root =>
+        let checkup = Checkup { blood: blood.clone(), timeout_ms, root: root.clone(), checks: [] }
+        checkup.probe()?
+        checkup.checks.clone()
+    }?
+}
+
+struct Checkup { blood: str, timeout_ms: u64, root: str, checks: Vec<Check> }
+
+fn Checkup.probe(mut d: Checkup)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let root = d.root.clone()
+    let version = d.exec(root, ["--version"])?
+    let broken = problem(version, 0)
+    if broken != "" {
+        d.checks.push(Check { name: "blood runs", status: .Fail, detail: broken })
+        return
+    }
+    d.checks.push(Check { name: output_text(version), status: .Ok, detail: "" })
+
+    let good = d.package("good", PROBE, "")?
+    let swapped = d.package("swapped", PROBE.replace(SIGNATURE, SWAPPED), "")?
+    let calls_main = d.package("calls-main", "$PROBE$CALLS_MAIN", "")?
+    let no_fake = d.package("no-fake", "$PROBE$NO_FAKE", "")?
+    let ffi = ", ffi: Ffi { symbols: [] }"
+    let exported = d.package("export", EXPORT, ffi)?
+    let failing = d.package("export-fails", EXPORT.replace("-> i32 {", "-> i32 fails { Empty } {"), ffi)?
+
+    let _ = d.exits("check outside a package exits 2", root, ["check"], 2, .None)?
+    let _ = d.exits("test outside a package exits 2", root, ["test"], 2, .None)?
+    let _ = d.exits("build outside a package exits 2", root, ["build"], 2, .None)?
+
+    let compiles = d.exits("`needs` then `fails` compiles", good, ["check"], 0, .None)?
+    let rejected = d.exits("`fails` then `needs` is rejected", swapped, ["check"], 1, .Some(compiles))?
+    let _ = d.exits("a test can `provide` a fake", good, ["test"], 0, .None)?
+    let _ = d.exits("a test without a fake for a service is rejected", no_fake, ["check"], 1, .Some(compiles))?
+    let _ = d.exits("a helper that calls `main` is rejected", calls_main, ["check"], 1, .Some(compiles))?
+    let _ = d.exits("test exits 2 when nothing matches", good, ["test", "-k", "no such test"], 2, .Some(compiles))?
+    let _ = d.exits("test exits 2 when the code does not compile", swapped, ["test"], 2, .Some(rejected))?
+    d.reports("test --json prints a report", good, ["test"]) { r =>
+        is_true(r.get("ok")) && is_number(r.get("passed"), 1.0) && is_number(r.get("exit_code"), 0.0)
+    }?
+    let limited = d.package("limited", PROBE, ", caps: [.Stdio]$ffi, deps: [Dep { name: \"c\", allow_ffi: true }]")?
+    write_file("$limited/workspace.blood", "Workspace { members: [\".\", \"c\"] }\n")?
+    make_dir("$limited/c")?
+    write_file("$limited/c/package.blood", "Package { name: \"c\"$ffi }\n")?
+    d.reports("pkg graph --json reports root and members", limited, ["pkg", "graph"]) { r =>
+        let .Some(graph) = graph_of(r) else { return false }
+        let here = false
+        let there = false
+        for m in graph.members {
+            if m.name == "probe" && m.dir == "." { here = true }
+            if m.name == "c" && m.dir == "c" { there = true }
+        }
+        graph.members.len() == 2 && here && there
+    }?
+    d.reports("pkg info --json reports caps, ffi and ffi_deps", limited, ["pkg", "info", "probe"]) { r =>
+        let .Some(info) = info_of(r) else { return false }
+        info.caps == ["Stdio"] && info.allow_ffi && info.ffi_deps == ["c"]
+    }?
+
+    let trap = d.exits("trap program builds", good, ["build", "probe.trap.main", "-o", "trap"], 0, .None)?
+    let _ = d.runs("a trap exits 101", good, "$good/trap", TRAP_EXIT, trap)?
+    let failure = d.exits("failure program builds", good, ["build", "probe.failure.main", "-o", "failure"], 0, .None)?
+    let _ = d.runs("an uncaught failure exits 1", good, "$good/failure", 1, failure)?
+
+    let exports = d.exits("an export without `fails` compiles", exported, ["check"], 0, .None)?
+    let _ = d.exits("an export with `fails` is rejected", failing, ["check"], 1, .Some(exports))?
+
+    // These only check, so the programs never run.
+    let on_host = d.package("host", HOST, "")?
+    let host = d.exits("`main` can provide Host without `needs`", on_host, ["check"], 0, .None)?
+    let capped = d.package("host-caps", HOST, ", caps: [.Fs, .Process]")?
+    let granted = d.exits("`caps` with .Fs and .Process allows Host", capped, ["check"], 0, .Some(host))?
+    let no_fs = d.package("host-no-fs", HOST, ", caps: [.Process]")?
+    let _ = d.exits("`caps` without .Fs refuses Host's files", no_fs, ["check"], 1, .Some(granted))?
+    let no_process = d.package("host-no-process", HOST, ", caps: [.Fs]")?
+    let _ = d.exits("`caps` without .Process refuses Host's programs", no_process, ["check"], 1, .Some(granted))?
+
+    let with_ffi = d.package("libc", LIBC, ", caps: [], ffi: Ffi {}")?
+    let libc = d.exits("Libc with `ffi` compiles", with_ffi, ["check"], 0, .None)?
+    let no_ffi = d.package("libc-no-ffi", LIBC, ", caps: []")?
+    let _ = d.exits("Libc without `ffi` is rejected", no_ffi, ["check"], 1, .Some(libc))?
+}
+
+/// Write a package, and return its folder.
+fn Checkup.package(d: Checkup, dir: str, source: str, fields: str) -> str needs { std.sys.Fs } fails { UsageError } {
+    let path = "${d.root}/$dir"
+    make_dir(path)?
+    write_file("$path/package.blood", "Package { name: \"probe\"$fields }\n")?
+    write_file("$path/main.blood", source)?
+    path
+}
+
+/// Run Blood. A program that cannot start is a fault here, not the end of the checkup.
+fn Checkup.exec(d: Checkup, cwd: str, args: [str]) -> Ran
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted } {
+    let cmd: Vec<str> = [d.blood.clone()]
+    for arg in args { cmd.push(arg.clone()) }
+    d.exec_any(cwd, cmd)?
+}
+
+fn Checkup.exec_any(d: Checkup, cwd: str, cmd: [str]) -> Ran
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted } {
+    // Keeps Blood's cache entries for these throwaway packages out of the user's cache.
+    let env: Vec<(str, str)> = [("XDG_CACHE_HOME", "${d.root}/cache")]
+    try {
+        run(cmd, Input { args: [], stdin: [] }, RunOptions { timeout_ms: d.timeout_ms, env, cwd: cwd.clone() })?
+    } catch {
+        UsageError { message } => Ran { ended: .Fault { why: message }, stdout: std.bytes.Bytes.new(), stderr: std.bytes.Bytes.new() },
+        _ => ?,
+    }
+}
+
+/// Add a check, and return its place. `needs` is the check without which this one would prove nothing.
+fn Checkup.exits(mut d: Checkup, name: str, cwd: str, args: [str], want: u8, needed: Option<u64>) -> u64
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted } {
+    if d.skips(name, needed) { return d.checks.len() - 1 }
+    let detail = problem(d.exec(cwd, args)?, want)
+    d.add(name, detail)
+}
+
+/// `exits`, for a program that Blood built.
+fn Checkup.runs(mut d: Checkup, name: str, cwd: str, program: str, want: u8, needed: u64) -> u64
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted } {
+    if d.skips(name, .Some(needed)) { return d.checks.len() - 1 }
+    let detail = problem(d.exec_any(cwd, [program.clone()])?, want)
+    d.add(name, detail)
+}
+
+fn Checkup.skips(mut d: Checkup, name: str, needed: Option<u64>) -> bool {
+    let .Some(at) = needed else { return false }
+    if d.checks[at].status == .Ok { return false }
+    let detail = "needs \"${d.checks[at].name}\""
+    d.checks.push(Check { name: name.clone(), status: .Skip, detail })
+    true
+}
+
+fn Checkup.add(mut d: Checkup, name: str, detail: str) -> u64 {
+    d.checks.push(Check { name: name.clone(), status: if detail == "" { .Ok } else { .Fail }, detail: detail.clone() })
+    d.checks.len() - 1
+}
+
+/// Blood documents none of these reports, so check the fields that bloodify reads.
+fn Checkup.reports(mut d: Checkup, name: str, cwd: str, args: [str], expected: |Json| -> bool)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted } {
+    let with_json = args.to_vec()
+    with_json.push("--json")
+    let got = d.exec(cwd, with_json)?
+    let detail = problem(got, 0)
+    if detail == "" {
+        detail = try {
+            if expected(parse_json(std.text.from_utf8_lossy(got.stdout))?) { "" } else { "unexpected report\n${output_text(got)}" }
+        } catch { std.json.Bad { .. } => "not JSON\n${output_text(got)}" }
+    }
+    let _ = d.add(name, detail)
+}
+
+fn is_true(field: Option<view Json>) -> bool { field is .Some(.Bool { value }) && value }
+fn is_number(field: Option<view Json>, want: f64) -> bool { field is .Some(.Number { value }) && value == want }
+
+/// What went wrong, with the program's output, or "" when it exited with `want`.
+pub fn problem(got: Ran, want: u8) -> str {
+    let what = match got.ended {
+        .Exit { code } => {
+            if code == want { return "" }
+            "expected exit $want, got $code"
+        },
+        .Fault { why } => why.clone(),
+    }
+    js_trim("$what\n${output_text(got)}")
+}
+
+fn output_text(got: Ran) -> str {
+    let all = got.stdout.clone()
+    all.push_bytes(got.stderr)
+    js_trim(std.text.from_utf8_lossy(all))
+}
+
+pub fn format_checks(checks: [Check]) -> str {
+    let lines: Vec<str> = []
+    for i in 0..checks.len() {
+        let label = match checks[i].status { .Ok => "ok  ", .Fail => "FAIL", .Skip => "skip" }
+        let detail = if checks[i].detail == "" { "" } else { ": ${checks[i].detail.replace("\n", "\n     ")}" }
+        lines.push("$label ${checks[i].name}$detail")
+    }
+    std.text.join(lines, "\n")
+}

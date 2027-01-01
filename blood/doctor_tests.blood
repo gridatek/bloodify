@@ -1,0 +1,35 @@
+namespace bloodify
+
+test "a missing toolchain is one failed check, and the folder is gone" {
+    provide { std.sys.Host } {
+        let checks = doctor("bloodify-no-such-blood", DOCTOR_TIMEOUT)?
+        assert format_checks(checks) == "FAIL blood runs: cannot run bloodify-no-such-blood: ENOENT"
+    }
+}
+
+test "the installed toolchain passes" {
+    provide { std.sys.Host } {
+        let checks = doctor("blood", DOCTOR_TIMEOUT)?
+        assert checks.len() == 26
+        for check in checks { assert check.status == .Ok }
+    }
+}
+
+test "the report has one line per check and indents details" {
+    let checks = [
+        Check { name: "a", status: .Ok, detail: "" },
+        Check { name: "b", status: .Fail, detail: "expected exit 2, got 0\noutput" },
+        Check { name: "c", status: .Skip, detail: "needs \"b\"" },
+    ]
+    assert format_checks(checks) == "ok   a\nFAIL b: expected exit 2, got 0\n     output\nskip c: needs \"b\""
+}
+
+test "a check that depends on one that failed is skipped" {
+    let d = Checkup { blood: "", timeout_ms: 0, root: "", checks: [] }
+    let good = d.add("good", "")
+    let bad = d.add("bad", "broken")
+    assert !d.skips("first", .Some(good))
+    assert !d.skips("first", .None)
+    assert d.skips("second", .Some(bad))
+    assert format_checks(d.checks) == "ok   good\nFAIL bad: broken\nskip second: needs \"bad\""
+}
