@@ -49,7 +49,7 @@ Exit codes: 0 pass, 1 mismatch or a port that fails a `gate` step, 2 usage error
 - `gate` output must say that file and network side effects are not checked.
 - Keep held-out files out of the porting agent's workspace. What the agent can read, it can hard-code.
 - `gate` cannot detect a port that runs the original program or reads the held-out file at run time. Review the port's `needs`,
-  and also `provide` in `main` and `caps` and `ffi` in `package.blood`, since `provide { std.sys.Host }` grants everything without showing in `needs`.
+  `provide` in `main`, and `caps`, `ffi` and any `allow_ffi` in `deps` in `package.blood`.
 
 ## Trace schema (JSONL)
 
@@ -80,6 +80,11 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 - `blood test --json` prints a one-object report (`ok`, `exit_code`, `passed`, `failed`, `refused`, ...) on stdout.
   Its shape is undocumented, so gate on exit codes and use the report only for detail.
 - Exported FFI functions cannot use `fails`.
+- `provide { std.sys.Host }` in `main` grants files, programs and the other `std.sys` host services without showing in `needs`.
+  It does not grant `std.os.Libc`.
+- `caps` limits what `Host` can grant: `blood check` refuses a `main` that uses a service whose capability is missing.
+- `std.os.Libc` needs `ffi` in `package.blood`, whatever `caps` says. Not checked by `doctor`: a dependency with
+  `allow_ffi: true` lets `main` call C without `ffi`.
 
 ## Milestones
 
