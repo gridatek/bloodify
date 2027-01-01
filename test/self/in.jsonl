@@ -1,0 +1,11 @@
+{"args":["replay","cases.jsonl","--","cat"],"stdin":""}
+{"args":["replay","cases.jsonl","--json","--","cat"],"stdin":""}
+{"args":["replay","cases.jsonl","--","tr","a-z","A-Z"],"stdin":""}
+{"args":["replay","cases.jsonl","--","sh","-c","printf %s \"$BT_GREETING\""],"stdin":""}
+{"args":["replay","cases.jsonl","--ignore","stderr","--","sh","-c","echo oops >&2; cat"],"stdin":""}
+{"args":["replay","cases.jsonl","--json","--","sh","-c","exit 101"],"stdin":""}
+{"args":["replay","cases.jsonl","--nope","--","cat"],"stdin":""}
+{"args":["replay","missing.jsonl","--","cat"],"stdin":""}
+{"args":["replay","in.jsonl","--","cat"],"stdin":""}
+{"args":["replay","cases.jsonl"],"stdin":""}
+{"args":["replay","cases.jsonl","--","sh","-c","cat; echo more"],"stdin":""}

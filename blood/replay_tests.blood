@@ -1,0 +1,61 @@
+namespace bloodify
+
+/// A trace with one case, whose recorded output is `out`.
+fn recorded(move out: Output, timeout_ms: u64) -> Trace {
+    let given = Given { args: .List { items: [text("x")] }, stdin: text("in") }
+    Trace {
+        header: Header { cmd: ["original"], env: [("GREETING", "hi")], timeout_ms },
+        cases: [Case { id: utf16("c1"), given, out }],
+    }
+}
+
+fn printed(exit: f64, stdout: str, stderr: str) -> Output { Output { exit, stdout: text(stdout), stderr: text(stderr) } }
+
+fn report(trace: Trace, script: str, ignore_stderr: bool) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Process }
+    fails { UsageError } {
+    format_results(replay(trace, ["sh", "-c", script.clone(), "sh"], ignore_stderr)?)
+}
+
+test "a port with the same output passes, and sees args, stdin and the recorded env" {
+    provide { Programs } {
+        let trace = recorded(printed(0.0, "x in hi", ""), 10_000)
+        assert report(trace, "printf '%s ' \"$$1\"; cat; printf ' %s' \"$$GREETING\"", false)? == "ok   c1\n1 cases, 0 failed"
+    }
+}
+
+test "exit code, stdout and stderr are each compared" {
+    provide { Programs } {
+        let results = replay(recorded(printed(0.0, "", ""), 10_000), ["sh", "-c", "printf out; printf err >&2; exit 1"], false)?
+        assert stringify(summarize(results)) == r#"{"pass":false,"total":1,"failed":1,"cases":[{"id":"c1","pass":false,"diffs":[{"field":"exit","expected":0,"actual":1},{"field":"stdout","expected":"","actual":"out"},{"field":"stderr","expected":"","actual":"err"}]}]}"#
+    }
+}
+
+test "a crash cannot pass as an expected exit 1 unless stderr is ignored" {
+    provide { Programs } {
+        let trace = recorded(printed(1.0, "", "app: bad input\n"), 10_000)
+        let crash = "echo 'blood failure: app.Bad' >&2; exit 1"
+        assert report(trace, crash, false)?.ends_with("1 failed")
+        assert report(trace, crash, true)?.ends_with("0 failed")
+    }
+}
+
+test "a trap and a hang always fail" {
+    provide { Programs } {
+        assert report(recorded(printed(101.0, "", ""), 10_000), "exit 101", false)? == "FAIL c1: trapped (exit 101)\n1 cases, 1 failed"
+        assert report(recorded(printed(0.0, "", ""), 100), "sleep 30", false)? == "FAIL c1: timed out after 100 ms\n1 cases, 1 failed"
+    }
+}
+
+test "the report shows where outputs differ, and may cut an emoji in two" {
+    let faces = ""
+    for _ in 0..50u64 { faces.push("\u{1F600}") }
+    let d = Diff { field: "stdout", expected: text(faces), actual: text("x$faces") }
+    let shown = ""
+    for _ in 0..30u64 { shown.push("\u{1F600}") }
+    let got = ""
+    for _ in 0..29u64 { got.push("\u{1F600}") }
+    assert format_diff(d) == "  stdout: differs at character 0\n    expected \"$shown\"...\n    got      \"x$got\\ud83d\"...\n"
+    let bytes = Diff { field: "stderr", expected: text("ab"), actual: encode([255u8]) }
+    assert format_diff(bytes) == "  stderr: differs at character 0\n    expected \"ab\"\n    got      \"b64:/w==\"\n"
+}

@@ -1,5 +1,6 @@
 Package {
     name: "bloodify"
     version: "0.0.0"
-    caps: [.Clock, .Env, .Process]
+    entry: "bloodify.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Stdio]
 }

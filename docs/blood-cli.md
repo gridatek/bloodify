@@ -21,10 +21,12 @@ Both must pass the shared tests, so a new feature is not done until both have it
 ## Layout
 
 ```
-blood/   Blood package "bloodify": package.blood main.blood trace.blood run.blood record.blood
-         replay.blood doctor.blood permissions.blood gate.blood, each with *_tests.blood
+blood/   Blood package "bloodify": package.blood main.blood args.blood json.blood trace.blood run.blood
+         record.blood replay.blood doctor.blood permissions.blood gate.blood, each with *_tests.blood
 node/    Node reference, with its unit tests
 test/    cli.test.ts, gate.test.ts and slug.test.ts run against either version
+         versions.test.ts runs both and compares them byte for byte
+         self/ holds the inputs for gating the Blood version against the Node version
 ```
 
 ## Steps
@@ -37,7 +39,14 @@ One pull request each. Every step must leave CI green.
 4. **`doctor`, `permissions`, `gate`.**
 5. **Switch.** CI runs the shared tests against both versions with nothing skipped. README documents the Blood version first and npm as the alternative. Update CLAUDE.md (stack, layout).
 
-Also in step 3: record the Node version on a few `bloodify replay` command lines, and `gate` the Blood version on them with `--allow Fs --allow Process`. That is Bloodify checking its own port.
+Also in step 3: record the Node version on a few `bloodify replay` command lines, and `gate` the Blood version on them with `--allow Fs --allow Process`. That is Bloodify checking its own port. CI does this in `test/self`.
+
+Waiting for step 4, because they need `doctor` or `gate`:
+
+- `test/cli.test.ts`: "doctor exits 2 without a toolchain, and --help exits 0". The other five tests pass. CI fails when another one fails, and also when this one starts to pass.
+- `test/gate.test.ts` and `test/slug.test.ts`: all tests.
+
+Until then, `doctor` and `gate` in the Blood version say that they are not there yet and exit 2.
 
 ## What `run` must do
 
@@ -63,7 +72,7 @@ Run on 0.0.30, Linux x86-64, next to `node/src/run.ts` with the same 69 commands
 - On a timeout, `abort` also kills what the program started. Node leaves it running. After a normal exit, both leave it running.
 - That own process group has a cost: Ctrl-C stops Bloodify but not the program it is running. With Node it stops both.
 - Values that are not UTF-8 can be passed on the way Node does it, with U+FFFD for the bad bytes. `Command.env` cannot pass the exact bytes.
-- Signal names match for every signal tested, 1 to 31 without the stop signals, and 34, 40 and 64. Like Node, the real-time ones have no name.
+- Signal names match for every signal tested, 1 to 31 without the stop signals, and 34, 40 and 64. Like Node, the real-time ones have no name. Both the names in `run.blood` and these checks assume Linux numbering: on macOS, for example, signal 10 is `SIGBUS`, not `SIGUSR1`.
 - Error names match for `ENOENT`, `EACCES` and `ENOTDIR`.
 - `Command.env` can hold the full environment or only `PATH` and the `--env` names, so either answer to that open question works.
 
@@ -77,14 +86,27 @@ Two smaller differences:
 - Node gives the program sockets, and Blood gives it pipes. Programs that open `/dev/stdin` or `/dev/stderr` by name fail under Node and work under Blood, so traces of them differ.
 - An empty command exits 2 in both, but the message differs: Node explains the argument, Blood says `cannot run : ENOENT`. The same goes for a NUL byte in an argument, where Blood says `EINVAL`.
 
+## Checked for `trace`, `replay` and `record`
+
+Run on 0.0.30, Linux x86-64, next to the Node version.
+
+- **JSON matches byte for byte.** 15,043 lines read and written back by both versions gave no difference: key order, `\u` escapes, lone surrogates, numbers and invalid JSON. `std.json.Doc` checks the syntax, but it loses lone surrogates in keys, so `json.blood` reads the values itself.
+- **Text is counted in UTF-16 units**, as in Node. "Differs at character N" gives the same N, and the text around it is cut at the same place, even in the middle of an emoji.
+- **Every failure exits 2.** `main` catches the one error type that the commands can fail with, and `blood check` refuses a `main` that misses one.
+- **A trace from either version replays in the other**, and both versions record the same file.
+- The same bad command lines, unreadable files and bad traces give the same messages.
+
+Known differences. `record` cannot write such a trace, so they need one written by hand:
+
+- **An environment variable with an empty name** in the header. Node passes it on. Blood refuses it, so replay exits 2 with `EINVAL`.
+- **JSON nested more than 1000 levels deep.** Node reads it. Blood says `not valid JSON`. This is a limit in `json.blood`, because its reader calls itself for each level.
+- **A NUL byte in an argument or a variable.** Both exit 2, with a different message, as above.
+
 ## Check early
 
-These belong to later steps and have not been run.
+This belongs to step 4 and has not been run.
 
 - Do `std.sys.Fs` or the standard library resolve links (`realpath`) and create private temp folders? `gate` needs both. `std.test.TempDir` exists, but it is meant for tests.
-- JSON: key order, `\u` escapes and lone surrogates must match Node's output byte for byte.
-- `main` must turn every failure into exit 2. An uncaught one exits 1, which here means a mismatch.
-- "Differs at character N" counts UTF-16 units in Node and bytes in Blood. Pick one and test it with non-ASCII text.
 
 ## Done when
 

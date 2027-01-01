@@ -1,0 +1,196 @@
+namespace bloodify
+
+/// One line of an input file. It stays as it was read, because `record` writes it back.
+pub struct Given { args: Json, stdin: Json }
+pub struct Output { exit: f64, stdout: Json, stderr: Json }
+pub struct Case { id: Vec<u16>, given: Given, out: Output }
+pub struct Header { cmd: Vec<str>, env: Vec<(str, str)>, timeout_ms: u64 }
+pub struct Trace { header: Header, cases: Vec<Case> }
+
+/// Text when the bytes are valid UTF-8, base64 otherwise.
+pub fn encode(bytes: [u8]) -> Json {
+    try { text(bytes.to_str()?) } catch {
+        std.Malformed { .. } => object([("b64", text(std.enc.base64_str(bytes, .Standard)))]),
+    }
+}
+
+/// The bytes of a stream. It must have passed `is_stream`.
+pub fn decode(stream: Json) -> Vec<u8> {
+    if stream is .Text { units } { return std.bytes.of_str(utf8(units)) }
+    base64_bytes(stream) ?? []
+}
+
+/// The bytes in `{"b64":"..."}`, or none when it is not exactly what `encode` would have written.
+fn base64_bytes(stream: Json) -> Option<Vec<u8>> {
+    let .Some(.Text { units }) = stream.get("b64") else { return .None }
+    let given = utf8(units)
+    let decoded: Option<Vec<u8>> = try std.enc.base64_decode_vec(given, .Standard)
+    let .Some(bytes) = decoded else { return .None }
+    if std.enc.base64_str(bytes, .Standard) == given { .Some(bytes) } else { .None }
+}
+
+pub fn Given.to_input(given: Given) -> Input {
+    Input { args: strings(given.args) ?? [], stdin: decode(given.stdin) }
+}
+
+pub fn parse_inputs(content: str, file: str) -> Vec<Given> fails { UsageError } {
+    let out: Vec<Given> = []
+    for line in parse_lines(content, file)? {
+        let .Some(given) = given_of(line.value) else {
+            fail UsageError { message: "${line.at}: expected {\"args\":[...],\"stdin\":...}" }
+        }
+        // A dropped key would look recorded when it never was.
+        if line.value is .Object { fields } {
+            for i in 0..fields.len() {
+                let key = utf8(fields[i].key)
+                if key != "args" && key != "stdin" { fail UsageError { message: "${line.at}: unknown key \"$key\"" } }
+            }
+        }
+        out.push(given)
+    }
+    if out.is_empty() { fail UsageError { message: "$file: no cases" } }
+    out
+}
+
+pub fn parse_trace(content: str, file: str) -> Trace fails { UsageError } {
+    let lines = parse_lines(content, file)?
+    if lines.is_empty() { fail UsageError { message: "$file: empty trace" } }
+    let .Some(header) = header_of(lines[0].value) else {
+        fail UsageError { message: "${lines[0].at}: expected a v1 cli trace header" }
+    }
+    let cases: Vec<Case> = []
+    for i in 1..lines.len() {
+        let .Some(parsed) = case_of(lines[i].value) else {
+            fail UsageError { message: "${lines[i].at}: expected a trace case" }
+        }
+        cases.push(parsed)
+    }
+    if cases.is_empty() { fail UsageError { message: "$file: no cases" } }
+    Trace { header, cases }
+}
+
+pub fn format_trace(trace: Trace) -> str {
+    let env: Vec<Field> = []
+    for entry in trace.header.env { set(mut env, utf16(entry.0), text(entry.1)) }
+    let cmd: Vec<Json> = []
+    for word in trace.header.cmd { cmd.push(text(word)) }
+    let out = stringify(object([
+        ("type", text("header")), ("v", number(1)), ("kind", text("cli")), ("cmd", Json.List { items: cmd }),
+        ("env", Json.Object { fields: env }), ("timeout_ms", number(trace.header.timeout_ms)),
+    ]))
+    out.push("\n")
+    for i in 0..trace.cases.len() {
+        let c = trace.cases.view_of()[i]
+        let result = object([
+            ("exit", Json.Number { value: c.out.exit }), ("stdout", c.out.stdout.clone()), ("stderr", c.out.stderr.clone()),
+        ])
+        out.push(stringify(object([
+            ("type", text("case")), ("id", Json.Text { units: c.id.clone() }), ("args", c.given.args.clone()),
+            ("stdin", c.given.stdin.clone()), ("out", result),
+        ])))
+        out.push("\n")
+    }
+    out
+}
+
+pub fn text(value: str) -> Json { .Text { units: utf16(value) } }
+pub fn number(value: u64) -> Json { .Number { value: value.to_f64() } }
+
+pub fn object(move entries: Vec<(str, Json)>) -> Json {
+    let fields: Vec<Field> = []
+    for entry in move entries {
+        let (key, value) = entry
+        fields.push(Field { key: utf16(key), value })
+    }
+    .Object { fields }
+}
+
+struct Line { at: str, value: Json }
+
+fn parse_lines(content: str, file: str) -> Vec<Line> fails { UsageError } {
+    let out: Vec<Line> = []
+    let number: u64 = 0
+    for line in content.split("\n") {
+        number += 1
+        if is_blank(line) { continue }
+        let at = "$file:$number"
+        let value = try { parse_json(line)? } catch {
+            std.json.Bad { .. } => fail UsageError { message: "$at: not valid JSON" },
+        }
+        out.push(Line { at, value })
+    }
+    out
+}
+
+/// Nothing but what JavaScript's `trim` removes.
+fn is_blank(line: str) -> bool {
+    for c in line.chars() {
+        let code: u32 = c
+        let space = (code >= 9 && code <= 13) || (code >= 0x2000 && code <= 0x200A) || code == 0x20 || code == 0xA0
+            || code == 0x1680 || code == 0x2028 || code == 0x2029 || code == 0x202F || code == 0x205F || code == 0x3000
+            || code == 0xFEFF
+        if !space { return false }
+    }
+    true
+}
+
+fn is_text(value: Option<view Json>, want: str) -> bool {
+    value is .Some(.Text { units }) && units == utf16(want)
+}
+
+fn strings(value: Json) -> Option<Vec<str>> {
+    let .List { items } = value else { return .None }
+    let out: Vec<str> = []
+    for i in 0..items.len() {
+        let .Text { units } = items[i] else { return .None }
+        out.push(utf8(units))
+    }
+    .Some(out)
+}
+
+fn is_stream(value: Json) -> bool { value is .Text { .. } || base64_bytes(value).is_some() }
+
+fn stream_of(from_object: Json, name: str) -> Option<Json> {
+    let .Some(value) = from_object.get(name) else { return .None }
+    if is_stream(value) { .Some(value.to_owned()) } else { .None }
+}
+
+fn given_of(value: Json) -> Option<Given> {
+    let .Some(args) = value.get("args") else { return .None }
+    let _ = strings(args)?
+    let stdin = stream_of(value, "stdin")?
+    .Some(Given { args: args.to_owned(), stdin })
+}
+
+fn header_of(value: Json) -> Option<Header> {
+    if !is_text(value.get("type"), "header") || !is_text(value.get("kind"), "cli") { return .None }
+    if !(value.get("v") is .Some(.Number { value: v }) && v == 1.0) { return .None }
+    let .Some(words) = value.get("cmd") else { return .None }
+    let cmd = strings(words)?
+    if cmd.is_empty() { return .None }
+    let .Some(.Object { fields }) = value.get("env") else { return .None }
+    let env: Vec<(str, str)> = []
+    for i in 0..fields.len() {
+        let .Text { units } = fields[i].value else { return .None }
+        env.push((utf8(fields[i].key), utf8(units)))
+    }
+    let .Some(.Number { value: timeout }) = value.get("timeout_ms") else { return .None }
+    .Some(Header { cmd, env, timeout_ms: positive_integer(timeout)? })
+}
+
+fn case_of(value: Json) -> Option<Case> {
+    if !is_text(value.get("type"), "case") { return .None }
+    let .Some(.Text { units: id }) = value.get("id") else { return .None }
+    let .Some(out) = value.get("out") else { return .None }
+    let .Some(.Number { value: exit }) = out.get("exit") else { return .None }
+    if !exit.is_finite() || exit != exit.floor() { return .None }
+    let stdout = stream_of(out, "stdout")?
+    let stderr = stream_of(out, "stderr")?
+    let given = given_of(value)?
+    .Some(Case { id: id.clone(), given, out: Output { exit, stdout, stderr } })
+}
+
+/// `value` when it is a whole number above 0 that JavaScript holds exactly.
+pub fn positive_integer(value: f64) -> Option<u64> {
+    if value >= 1.0 && value <= 9007199254740991.0 && value == value.floor() { .Some(value.to_u64()) } else { .None }
+}

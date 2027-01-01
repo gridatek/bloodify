@@ -1,0 +1,62 @@
+namespace bloodify
+
+const HEADER: str = r#"{"type":"header","v":1,"kind":"cli","cmd":["node","slug.mjs"],"env":{"TZ":"UTC"},"timeout_ms":10000}"#
+const CASE: str = r#"{"type":"case","id":"c1","args":["--lower"],"stdin":"Hi","out":{"exit":0,"stdout":"hi\n","stderr":{"b64":"/w=="}}}"#
+const EXPECTED: str = r#"in:2: expected {"args":[...],"stdin":...}"#
+
+fn input_error(content: str) -> str {
+    try { let _ = parse_inputs(content, "in")?; "" } catch { UsageError { message } => message }
+}
+
+fn trace_error(content: str) -> str {
+    try { let _ = parse_trace(content, "t")?; "" } catch { UsageError { message } => message }
+}
+
+test "streams survive encoding byte for byte" {
+    let streams: Vec<Vec<u8>> = [[], [0x61, 0x0a], [0xef, 0xbb, 0xbf, 0x61], [0], [0xff, 0x61], [0xed, 0xa0, 0x80]]
+    for bytes in streams { assert decode(encode(bytes)) == bytes }
+    assert stringify(encode([0xffu8])) == r#"{"b64":"/w=="}"#
+}
+
+test "a trace is read, and written back as documented" {
+    let content = "$HEADER\n$CASE\n"
+    let trace = parse_trace(content, "t")?
+    assert trace.header.cmd == ["node", "slug.mjs"]
+    assert trace.header.timeout_ms == 10000
+    assert format_trace(trace) == content
+}
+
+test "inputs are parsed and blank lines skipped" {
+    let inputs = parse_inputs("{\"args\":[],\"stdin\":\"a\"}\n \u{A0}\n{\"args\":[\"-x\"],\"stdin\":{\"b64\":\"/w==\"}}\n", "in")?
+    assert inputs.len() == 2
+    let last = inputs[1].to_input()
+    assert last.args == ["-x"]
+    assert last.stdin == [255u8]
+}
+
+test "bad inputs name the file and line" {
+    let good = "{\"args\":[],\"stdin\":\"\"}\n"
+    for (line, message) in [
+        ("{", "in:2: not valid JSON"), ("null", EXPECTED), ("{\"args\":[]}", EXPECTED), ("{\"args\":[1],\"stdin\":\"\"}", EXPECTED),
+        ("{\"args\":[],\"stdin\":{\"b64\":\"%%\"}}", EXPECTED), ("{\"args\":[],\"stdin\":{\"b64\":\"YQ\"}}", EXPECTED),
+        ("{\"args\":[],\"stdin\":\"\",\"env\":{}}", "in:2: unknown key \"env\""),
+    ] {
+        assert input_error("$good$line") == message
+    }
+}
+
+test "a file without cases is an error, not a pass" {
+    assert input_error("\n") == "in: no cases"
+    assert trace_error("") == "t: empty trace"
+    assert trace_error(HEADER) == "t: no cases"
+}
+
+test "a trace from another version or kind is refused" {
+    for (from_text, to) in [
+        ("\"v\":1", "\"v\":2"), ("\"cli\"", "\"http\""), ("[\"node\",\"slug.mjs\"]", "[]"), ("\"UTC\"", "1"), (":10000", ":0"), (":10000", ":1.5"),
+    ] {
+        let changed = HEADER.replace(from_text, to)
+        assert changed != HEADER
+        assert trace_error("$changed\n$CASE") == "t:1: expected a v1 cli trace header"
+    }
+}

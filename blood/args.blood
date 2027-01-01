@@ -1,0 +1,76 @@
+namespace bloodify
+
+/// An option's name, and whether it takes a value.
+pub struct Opt { name: str, takes_value: bool }
+
+/// What was given, in order. An option without a value has an empty one.
+pub struct Parsed { values: Vec<(str, str)>, positionals: Vec<str> }
+
+pub fn Parsed.all(parsed: Parsed, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for entry in parsed.values {
+        if entry.0 == name { out.push(entry.1.clone()) }
+    }
+    out
+}
+
+/// The value given last.
+pub fn Parsed.last(parsed: Parsed, name: str) -> Option<str> {
+    let all = parsed.all(name)
+    if all.is_empty() { .None } else { .Some(all[all.len() - 1].clone()) }
+}
+
+/// Node's `parseArgs` in strict mode, with the same messages. There are no short options.
+pub fn parse_args(args: [str], options: [Opt], allow_positionals: bool) -> Parsed fails { UsageError } {
+    let out = Parsed { values: [], positionals: [] }
+    let i: u64 = 0
+    let only_positionals = false
+    while i < args.len() {
+        let arg = args[i].clone()
+        i += 1
+        if !only_positionals && arg == "--" {
+            only_positionals = true
+        } else if only_positionals || arg == "-" || !arg.starts_with("-") {
+            if !allow_positionals {
+                fail UsageError { message: "Unexpected argument '$arg'. This command does not take positional arguments" }
+            }
+            out.positionals.push(arg)
+        } else if !arg.starts_with("--") {
+            fail unknown_option(utf16(arg)[..2], allow_positionals)
+        } else {
+            // A name has at least one character, so `--=x` names the option `=x`.
+            let equals = arg.find_from("=", 3) ?? arg.len()
+            let raw = arg[..equals].clone()
+            let found: Option<bool> = .None
+            for o in 0..options.len() {
+                if options[o].name == raw[2..] { found = .Some(options[o].takes_value) }
+            }
+            let .Some(takes_value) = found else { fail unknown_option(utf16(raw), allow_positionals) }
+            let value = ""
+            if equals < arg.len() {
+                if !takes_value { fail UsageError { message: "Option '$raw' does not take an argument" } }
+                value = arg[equals + 1..].clone()
+            } else if takes_value {
+                if i == args.len() { fail UsageError { message: "Option '$raw <value>' argument missing" } }
+                value = args[i].clone()
+                i += 1
+                if value.starts_with("-") && value != "-" {
+                    fail UsageError {
+                        message: "Option '$raw' argument is ambiguous.\nDid you forget to specify the option argument for '$raw'?\nTo specify an option argument starting with a dash use '$raw=-XYZ'.",
+                    }
+                }
+            }
+            out.values.push((raw[2..].clone(), value))
+        }
+    }
+    out
+}
+
+fn unknown_option(name: [u16], allow_positionals: bool) -> UsageError {
+    let hint = if allow_positionals {
+        ". To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- ${quote(name)}"
+    } else {
+        ""
+    }
+    UsageError { message: "Unknown option '${utf8(name)}'$hint" }
+}

@@ -1,0 +1,114 @@
+namespace bloodify
+
+/// Blood programs exit 101 on a trap, which is always a bug in the port.
+pub const TRAP_EXIT: u8 = 101
+
+/// `field` is `exit`, `stdout` or `stderr`.
+pub struct Diff { field: str, expected: Json, actual: Json }
+pub struct CaseResult { id: Vec<u16>, pass: bool, fault: Option<str>, diffs: Vec<Diff> }
+
+pub fn replay(trace: Trace, cmd: [str], ignore_stderr: bool) -> Vec<CaseResult>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Process }
+    fails { UsageError } {
+    let out: Vec<CaseResult> = []
+    for i in 0..trace.cases.len() {
+        let c = trace.cases.view_of()[i]
+        let options = RunOptions { timeout_ms: trace.header.timeout_ms, env: trace.header.env.clone() }
+        let ran = run(cmd, c.given.to_input(), options)?
+        out.push(judge(c, ran, ignore_stderr))
+    }
+    out
+}
+
+fn judge(c: Case, ran: Ran, ignore_stderr: bool) -> CaseResult {
+    match ran.ended {
+        .Fault { why } => CaseResult { id: c.id.clone(), pass: false, fault: .Some(why.clone()), diffs: [] },
+        .Exit { code } => {
+            let diffs = diff(c.out, output_of(code, ran), ignore_stderr)
+            let trapped = code == TRAP_EXIT
+            let fault: Option<str> = if trapped { .Some("trapped (exit $TRAP_EXIT)") } else { .None }
+            CaseResult { id: c.id.clone(), pass: !trapped && diffs.is_empty(), fault, diffs }
+        },
+    }
+}
+
+pub fn output_of(code: u8, ran: Ran) -> Output {
+    Output { exit: code.to_f64(), stdout: encode(ran.stdout), stderr: encode(ran.stderr) }
+}
+
+pub fn diff(expected: Output, actual: Output, ignore_stderr: bool) -> Vec<Diff> {
+    let out: Vec<Diff> = []
+    if expected.exit != actual.exit {
+        out.push(Diff { field: "exit", expected: .Number { value: expected.exit }, actual: .Number { value: actual.exit } })
+    }
+    if decode(expected.stdout) != decode(actual.stdout) {
+        out.push(Diff { field: "stdout", expected: expected.stdout.clone(), actual: actual.stdout.clone() })
+    }
+    if !ignore_stderr && decode(expected.stderr) != decode(actual.stderr) {
+        out.push(Diff { field: "stderr", expected: expected.stderr.clone(), actual: actual.stderr.clone() })
+    }
+    out
+}
+
+pub fn count_failed(results: [CaseResult]) -> u64 {
+    let out: u64 = 0
+    for i in 0..results.len() {
+        if !results[i].pass { out += 1 }
+    }
+    out
+}
+
+/// What `replay --json` prints.
+pub fn summarize(results: [CaseResult]) -> Json {
+    let cases: Vec<Json> = []
+    for i in 0..results.len() {
+        let diffs: Vec<Json> = []
+        for j in 0..results[i].diffs.len() {
+            let d = results[i].diffs.view_of()[j]
+            diffs.push(object([("field", text(d.field)), ("expected", d.expected.clone()), ("actual", d.actual.clone())]))
+        }
+        let entries: Vec<(str, Json)> = [("id", Json.Text { units: results[i].id.clone() }), ("pass", Json.Bool { value: results[i].pass })]
+        if results[i].fault is .Some(fault) { entries.push(("fault", text(fault))) }
+        entries.push(("diffs", Json.List { items: diffs }))
+        cases.push(object(entries))
+    }
+    let failed = count_failed(results)
+    object([
+        ("pass", Json.Bool { value: failed == 0 }), ("total", number(results.len())), ("failed", number(failed)),
+        ("cases", Json.List { items: cases }),
+    ])
+}
+
+pub fn format_results(results: [CaseResult]) -> str {
+    let out = ""
+    for i in 0..results.len() {
+        out.push(if results[i].pass { "ok   " } else { "FAIL " })
+        out.push(utf8(results[i].id))
+        if results[i].fault is .Some(fault) { out.push(": $fault") }
+        out.push("\n")
+        for j in 0..results[i].diffs.len() { out.push(format_diff(results[i].diffs.view_of()[j])) }
+    }
+    out.push("${results.len()} cases, ${count_failed(results)} failed")
+    out
+}
+
+fn format_diff(d: Diff) -> str {
+    if d.field == "exit" { return "  exit: expected ${stringify(d.expected)}, got ${stringify(d.actual)}\n" }
+    let expected = shown(d.expected)
+    let actual = shown(d.actual)
+    let at: u64 = 0
+    while at < expected.len() && at < actual.len() && expected[at] == actual[at] { at += 1 }
+    "  ${d.field}: differs at character $at\n    expected ${excerpt(expected, at)}\n    got      ${excerpt(actual, at)}\n"
+}
+
+fn shown(stream: Json) -> Vec<u16> {
+    if stream is .Text { units } { return units.clone() }
+    if stream.get("b64") is .Some(.Text { units }) { utf16("b64:${utf8(units)}") } else { [] }
+}
+
+/// The text around `at`, quoted, with `...` where it was cut. Like Node, it may cut an emoji in two.
+fn excerpt(units: [u16], at: u64) -> str {
+    let start = if at > 20 { std.num.min(at - 20, units.len()) } else { 0 }
+    let end = std.num.min(at + 60, units.len())
+    "${if start > 0 { "..." } else { "" }}${quote(units[start..end])}${if end < units.len() { "..." } else { "" }}"
+}

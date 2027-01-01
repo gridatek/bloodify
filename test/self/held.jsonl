@@ -1,0 +1,8 @@
+{"args":["replay","other.jsonl","--","cat"],"stdin":""}
+{"args":["replay","other.jsonl","--json","--","cat"],"stdin":""}
+{"args":["replay","other.jsonl","--","sh","-c","cat; exit 3"],"stdin":""}
+{"args":["replay","other.jsonl","--json","--ignore=stderr","--","sh","-c","cat >&2; kill -TERM $$"],"stdin":""}
+{"args":["replay","other.jsonl","cases.jsonl","--","cat"],"stdin":""}
+{"args":["replay","other.jsonl","--ignore","--json","--","cat"],"stdin":""}
+{"args":["replay","/dev/stdin","--","cat"],"stdin":"{\"type\":\"header\",\"v\":1,\"kind\":\"cli\",\"cmd\":[\"cat\"],\"env\":{\"BT_GREETING\":\"héllo 😀\"},\"timeout_ms\":5000}\n"}
+{"args":["replay","other.jsonl","--","sh","-c","cat; printf 😀"],"stdin":""}

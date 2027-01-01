@@ -20,11 +20,12 @@ It records what the original does, replays the same inputs against the port, and
 ## Layout
 
 ```
-blood/           the CLI in Blood, in progress (docs/blood-cli.md): run.blood
+blood/           the CLI in Blood, in progress (docs/blood-cli.md): main args json trace run record replay, each but main with *_tests.blood
 node/            the CLI for Node: package.json
   src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts gate.ts permissions.ts
   test/          its unit tests
-test/            tests that any version must pass: bin cli gate slug template. bloodify.ts picks the program they run
+test/            tests that any version must pass: bin cli gate slug template. bloodify.ts picks the program they run.
+                 versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other
 examples/slug/   slug.mjs in.jsonl held.jsonl port/
 templates/port/  starter port to copy, whose tests run on in-memory fakes
 ```
