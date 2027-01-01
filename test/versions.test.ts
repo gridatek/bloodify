@@ -164,6 +164,41 @@ describe("the two versions", { skip: noBlood }, () => {
     return { PATH: `${join(cwd, name)}:/usr/bin:/bin` };
   }
 
+  test("fuzz with the same inputs, and shorten them alike", () => {
+    write(
+      "fuzz-in.jsonl",
+      { args: ["-n", "é 😀"], stdin: "1.0.0-rc.1\n v2.10.0\r\nBeta é 😀\n" },
+      { args: [""], stdin: { b64: "/wBh4oI=" } },
+      '{"args":["half \\ud83d"],"stdin":"\\ude00 x"}',
+      { args: [], stdin: "" },
+    );
+    const original = ["--", "sh", "-c", 'printf "%s," "$@"; cat', "sh"];
+    assert.equal(bloodify(NODE, ["record", "--inputs", "fuzz-in.jsonl", "--out", "fuzz.jsonl", ...original]).exit, 0);
+    for (const [port, exit] of [["cat", 0], ["tr 0a 1b", 1], ["tr -d '\\377'; echo warn >&2", 1], ["exit 101", 1]] as const) {
+      for (const [seed, flags] of [["1", []], ["4294967295", ["--args"]], ["0x10", ["--args", "--ignore", "stderr"]]] as const) {
+        const args = ["fuzz", "fuzz.jsonl", "--runs", "12", "--seed", seed, ...flags];
+        const reports = [NODE, BLOOD].map((version, i) => {
+          const r = bloodify(version, [...args, "--out", `fuzz-${i}`, "--", "sh", "-c", `printf "%s," "$@"; ${port}`, "sh"]);
+          return { ...r, out: bytes(`fuzz-${i}`) };
+        });
+        assert.deepEqual(reports[1], reports[0], `${port} ${args.join(" ")}`);
+        assert.equal(reports[0]!.exit, exit, `${port} ${args.join(" ")}`);
+      }
+    }
+    write("one-a.jsonl", { args: [], stdin: "a" });
+    for (const script of ['[ "$(cat)" = a ] || echo $$', '[ "$(cat)" = a ] || exit 101', "echo a"]) {
+      assert.equal(bloodify(NODE, ["record", "--inputs", "one-a.jsonl", "--out", "odd.jsonl", "--", "sh", "-c", script]).exit, 0);
+      same(["fuzz", "odd.jsonl", "--runs", "8", "--seed", "5", "--", "echo", "a"]);
+    }
+    for (const args of [
+      ["fuzz"], ["fuzz", "fuzz.jsonl"], ["fuzz", "--", "cat"], ["fuzz", "fuzz.jsonl", "--args=1", "--", "cat"], ["fuzz", "fuzz.jsonl", "--ignore", "x", "--", "cat"],
+      ...["0", "1.5", "x", ""].map((n) => ["fuzz", "fuzz.jsonl", `--runs=${n}`, "--", "cat"]),
+      ...["0", "-1", "4294967296", "x", ""].map((n) => ["fuzz", "fuzz.jsonl", `--seed=${n}`, "--", "cat"]),
+      ["fuzz", "differs.jsonl", "--", "cat"], ["fuzz", "fuzz.jsonl", "--seed", "1", "--runs", "1", "--", "bloodify-no-such-command"],
+      ["fuzz", "odd.jsonl", "--seed", "1", "--runs", "1", "--out", "no/where", "--", "echo", "a"],
+    ]) assert.equal(same(args).exit, 2, args.join(" "));
+  });
+
   test("print the same doctor report", () => {
     assert.equal(same(["doctor"]).exit, 0);
     assert.equal(same(["doctor"], { PATH: cwd }).exit, 2);

@@ -83,6 +83,61 @@ test("record writes nothing when a case is unstable", () => {
   assert.equal(existsSync(join(cwd, "unstable.jsonl")), false);
 });
 
+test("fuzz: 0 when nothing differs, 1 when something does, with the inputs in --out", () => {
+  writeFileSync(join(cwd, "words.jsonl"), '{"args":["-"],"stdin":"one b\\ntwo\\n"}\n');
+  assert.equal(bloodify(["record", "--inputs", "words.jsonl", "--out", "fuzz.jsonl", "--", "cat"]).exit, 0);
+  const fuzz = (...rest: string[]) => bloodify(["fuzz", "fuzz.jsonl", "--runs", "20", ...rest]);
+  const good = fuzz("--seed", "7", "--out", "same.jsonl", "--", "cat");
+  assert.deepEqual(good, { exit: 0, stdout: "seed 7\n20 inputs: 20 matched, 0 differed, 0 skipped\n", stderr: "" });
+  assert.equal(readFileSync(join(cwd, "same.jsonl"), "utf8"), "");
+
+  const port = ["--", "sh", "-c", "tr b x"];
+  const bad = fuzz("--seed", "7", "--out", "differs.jsonl", ...port);
+  assert.equal(bad.exit, 1);
+  assert.match(bad.stdout, /^seed 7\nFAIL {"args":\["-"\],"stdin":"b"}\n/);
+  // Without --seed it picks one, and the printed seed gives the same again.
+  const random = fuzz(...port);
+  assert.deepEqual(fuzz("--seed", /^seed (\d+)\n/.exec(random.stdout)![1]!, ...port), random);
+  // What --out writes is ready to record.
+  assert.equal(bloodify(["record", "--inputs", "differs.jsonl", "--out", "found.jsonl", "--", "cat"]).exit, 0);
+  assert.equal(bloodify(["replay", "found.jsonl", ...port]).exit, 1);
+});
+
+test("fuzz does not shorten an input where the port times out, and stops when a shorter one does", () => {
+  writeFileSync(join(cwd, "hang.jsonl"), '{"args":[],"stdin":"one b\\ntwo\\nthree\\n"}\n');
+  assert.equal(bloodify(["record", "--inputs", "hang.jsonl", "--out", "hang.trace", "--timeout", "300", "--", "cat"]).exit, 0);
+  const portRuns = (script: string) => {
+    rmSync(join(cwd, "port-runs"), { force: true });
+    const r = bloodify(["fuzz", "hang.trace", "--runs", "3", "--seed", "1", "--", "sh", "-c", `echo >> port-runs; ${script}`]);
+    assert.equal(r.exit, 1);
+    return { stdout: r.stdout, runs: readFileSync(join(cwd, "port-runs"), "utf8").length };
+  };
+  const hangs = portRuns("exec sleep 30");
+  assert.equal(hangs.runs, 3);
+  assert.match(hangs.stdout, /: timed out after 300 ms\n3 inputs: 0 matched, 3 differed, 0 skipped\n$/);
+  // Wrong on every input, and the first shorter one, which is empty, hangs.
+  const later = portRuns('x=$(cat); [ -n "$x" ] || exec sleep 30');
+  assert.equal(later.runs, 6);
+  assert.doesNotMatch(later.stdout, /timed out/);
+});
+
+test("fuzz does not pass when most inputs were skipped, or when the original has changed", () => {
+  writeFileSync(join(cwd, "a.jsonl"), '{"args":[],"stdin":"a"}\n');
+  const unstable = ["--", "sh", "-c", '[ "$(cat)" = a ] && echo ok || echo $$'];
+  assert.equal(bloodify(["record", "--inputs", "a.jsonl", "--out", "skips.jsonl", ...unstable]).exit, 0);
+  const r = bloodify(["fuzz", "skips.jsonl", "--runs", "10", "--seed", "7", "--", "echo", "ok"]);
+  assert.equal(r.exit, 2);
+  assert.match(r.stdout, /\n10 inputs: 0 matched, 0 differed, 10 skipped\nnote: .* The first one: unstable stdout\n$/);
+  assert.equal(r.stderr, "bloodify: most inputs were skipped, so this is not a pass\n");
+
+  writeFileSync(join(cwd, "text"), "old");
+  assert.equal(bloodify(["record", "--inputs", "a.jsonl", "--out", "old.jsonl", "--", "cat", "text"]).exit, 0);
+  writeFileSync(join(cwd, "text"), "new");
+  const changed = bloodify(["fuzz", "old.jsonl", "--", "cat", "text"]);
+  assert.equal(changed.exit, 2);
+  assert.match(changed.stderr, /the original no longer reproduces the trace/);
+});
+
 test("usage and toolchain errors exit 2 with a message and no stack", () => {
   recordTo("ok.jsonl", "--", "echo");
   for (const [args, message] of [
@@ -99,6 +154,10 @@ test("usage and toolchain errors exit 2 with a message and no stack", () => {
     [["replay", "--", "echo"], /exactly one trace file/],
     [["replay", "in.jsonl", "--", "echo"], /in.jsonl:1: expected a v1 cli trace header/],
     [["replay", "ok.jsonl", "--ignore", "stdout", "--", "echo"], /--ignore only takes stderr/],
+    [["fuzz", "ok.jsonl"], /missing -- <cmd>/],
+    [["fuzz", "ok.jsonl", "--runs", "0", "--", "echo"], /--runs/],
+    [["fuzz", "ok.jsonl", "--seed", "0", "--", "echo"], /--seed/],
+    [["fuzz", "ok.jsonl", "--", "bloodify-no-such-command"], /cannot run/],
     [["replay", "ok.jsonl", "--", "bloodify-no-such-command"], /cannot run/],
   ] as [string[], RegExp][]) {
     const r = bloodify(args);

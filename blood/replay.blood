@@ -82,13 +82,18 @@ pub fn summarize(results: [CaseResult]) -> Json {
 pub fn format_results(results: [CaseResult]) -> str {
     let out = ""
     for i in 0..results.len() {
-        out.push(if results[i].pass { "ok   " } else { "FAIL " })
-        out.push(utf8(results[i].id))
-        if results[i].fault is .Some(fault) { out.push(": $fault") }
-        out.push("\n")
-        for j in 0..results[i].diffs.len() { out.push(format_diff(results[i].diffs.view_of()[j])) }
+        out.push(format_result(results[i], utf8(results[i].id)))
     }
     out.push("${results.len()} cases, ${count_failed(results)} failed")
+    out
+}
+
+/// Ends with a line break.
+pub fn format_result(result: CaseResult, name: str) -> str {
+    let out = if result.pass { "ok   $name" } else { "FAIL $name" }
+    if result.fault is .Some(fault) { out.push(": $fault") }
+    out.push("\n")
+    for i in 0..result.diffs.len() { out.push(format_diff(result.diffs.view_of()[i])) }
     out
 }
 

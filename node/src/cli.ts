@@ -1,8 +1,10 @@
 #!/usr/bin/env node
+import { randomInt } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { doctor, formatChecks } from "./doctor.ts";
-import { gate } from "./gate.ts";
+import { formatFuzzed, formatInputs, fuzz } from "./fuzz.ts";
+import { gate, refuseChangedOriginal } from "./gate.ts";
 import { ALLOWABLE } from "./permissions.ts";
 import { record } from "./record.ts";
 import { formatResults, replay, summarize } from "./replay.ts";
@@ -13,6 +15,7 @@ const USAGE = `usage:
   bloodify doctor
   bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
   bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
+  bloodify fuzz trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
   bloodify check trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
   bloodify gate trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
 
@@ -29,6 +32,8 @@ function main([verb, ...rest]: string[]): number {
       return runRecord(rest);
     case "replay":
       return runReplay(rest);
+    case "fuzz":
+      return runFuzz(rest);
     case "check":
     case "gate":
       return runJudge(verb, rest);
@@ -96,6 +101,36 @@ function runReplay(argv: string[]): number {
   console.log(values.json ? JSON.stringify(summary) : formatResults(results));
   if (!values.json && !summary.pass) console.log(CHANGED_FILES_HINT);
   return summary.pass ? 0 : 1;
+}
+
+function runFuzz(argv: string[]): number {
+  const [args, cmd] = splitCommand(argv);
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      runs: { type: "string", default: "200" },
+      seed: { type: "string" },
+      out: { type: "string" },
+      args: { type: "boolean", default: false },
+      ignore: { type: "string" },
+    },
+  });
+  const ignoreStderr = ignoresStderr(values.ignore);
+  const runs = Number(values.runs);
+  if (!Number.isSafeInteger(runs) || runs <= 0) throw new UsageError("--runs must be a positive number");
+  const seed = values.seed === undefined ? randomInt(1, 2 ** 32) : Number(values.seed);
+  if (!Number.isSafeInteger(seed) || seed <= 0 || seed >= 2 ** 32) throw new UsageError("--seed must be a number from 1 to 4294967295");
+  const trace = readTrace(positionals);
+  refuseChangedOriginal(trace, ignoreStderr);
+  // First, so that a run that is stopped can be repeated.
+  console.log(`seed ${seed}`);
+  const fuzzed = fuzz({ trace, cmd, runs, seed, changeArgs: values.args, ignoreStderr });
+  console.log(formatFuzzed(fuzzed));
+  if (values.out !== undefined) writeFileSync(values.out, formatInputs(fuzzed));
+  if (fuzzed.differed > 0) return 1;
+  if (fuzzed.skipped.length * 2 > runs) throw new UsageError("most inputs were skipped, so this is not a pass");
+  return 0;
 }
 
 /** `check` is `gate` without the held-out inputs. */

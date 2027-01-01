@@ -1,0 +1,320 @@
+namespace bloodify
+
+@derive(Copy)
+pub struct FuzzOptions { runs: u64, seed: u32, change_args: bool, ignore_stderr: bool }
+
+/// An input on which the port differs, and how.
+pub struct Difference { input: Given, result: CaseResult }
+
+/// `skipped` says why the original could not be used, for each input that was skipped. `differences` holds what
+/// differed, after shortening: inputs that became the same are there once. `stdin_matters` says whether the original
+/// ever did something else after only stdin had changed.
+pub struct Fuzzed { matched: u64, differed: u64, skipped: Vec<str>, differences: Vec<Difference>, stdin_matters: bool }
+
+/// How many differing inputs to shorten, and how many shorter ones to try for each.
+const SHORTEN: u64 = 10
+const TRIES: u64 = 60
+
+/// Compare the port with the original on inputs made from the recorded ones.
+pub fn fuzz(trace: Trace, cmd: [str], options: FuzzOptions) -> Fuzzed
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let made = generate(trace.cases, options)
+    let inputs: Vec<Given> = []
+    let sources: Map<str, u64> = Map.new()
+    for i in 0..made.len() {
+        sources.insert(key_of(made.view_of()[i].input), made[i].source)
+        inputs.push(copy_of(made.view_of()[i].input))
+    }
+    let recording = record(inputs, trace.header)?
+    let cases = recording.trace.cases.view_of()
+    let results = replay(recording.trace, cmd, options.ignore_stderr)?
+
+    let stdin_matters = options.change_args || cases.len() == 0
+    let differed: u64 = 0
+    let seen: Set<str> = Set.new()
+    let differences: Vec<Difference> = []
+    for i in 0..cases.len() {
+        let source = sources.get(key_of(cases[i].given)) ?? 0
+        if !diff(trace.cases.view_of()[source].out, cases[i].out, options.ignore_stderr).is_empty() { stdin_matters = true }
+        if results[i].pass { continue }
+        let found = Difference { input: copy_of(cases[i].given), result: copy_result(results.view_of()[i]) }
+        if differed < SHORTEN { found = shorten(move found, trace.header, cmd, options.ignore_stderr)? }
+        differed += 1
+        if seen.insert(key_of(found.input)) { differences.push(found) }
+    }
+    let skipped: Vec<str> = []
+    for why in recording.rejected {
+        // Without the number of the case, which means nothing here.
+        skipped.push(why[(why.find(": ") ?? 0) + 2..].clone())
+    }
+    Fuzzed { matched: cases.len() - differed, differed, skipped, differences, stdin_matters }
+}
+
+pub fn format_fuzzed(fuzzed: Fuzzed) -> str {
+    let out = ""
+    for i in 0..fuzzed.differences.len() {
+        let found = fuzzed.differences.view_of()[i]
+        out.push(format_result(found.result, input_line(found.input)))
+    }
+    let skipped = fuzzed.skipped.len()
+    out.push("${fuzzed.matched + fuzzed.differed + skipped} inputs: ${fuzzed.matched} matched, ${fuzzed.differed} differed, $skipped skipped")
+    if fuzzed.differences.len() < fuzzed.differed {
+        out.push("\nnote: some of them shortened to the same input, so ${fuzzed.differences.len()} are listed")
+    }
+    if skipped > 0 {
+        out.push("\nnote: an input is skipped when the original is unstable, times out or exits 101. The first one: ${fuzzed.skipped[0]}")
+    }
+    if !fuzzed.stdin_matters { out.push("\nnote: the original did the same whatever was on stdin, so this tested little. See --args") }
+    out
+}
+
+/// Input lines, as `record` reads them.
+pub fn format_inputs(fuzzed: Fuzzed) -> str {
+    let out = ""
+    for i in 0..fuzzed.differences.len() { out.push("${input_line(fuzzed.differences.view_of()[i].input)}\n") }
+    out
+}
+
+fn input_line(input: Given) -> str { stringify(object([("args", input.args.clone()), ("stdin", input.stdin.clone())])) }
+
+fn copy_of(given: Given) -> Given { Given { args: given.args.clone(), stdin: given.stdin.clone() } }
+
+fn copy_result(result: CaseResult) -> CaseResult {
+    let diffs: Vec<Diff> = []
+    for i in 0..result.diffs.len() {
+        let d = result.diffs.view_of()[i]
+        diffs.push(Diff { field: d.field.clone(), expected: d.expected.clone(), actual: d.actual.clone() })
+    }
+    CaseResult { id: result.id.clone(), pass: result.pass, fault: result.fault.clone(), diffs }
+}
+
+/// Leave out lines, then pieces, of stdin while the port still differs. Stops as soon as the port times out, because
+/// every further try could take as long.
+fn shorten(move start: Difference, header: Header, cmd: [str], ignore_stderr: bool) -> Difference
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let found = move start
+    if timed_out(found.result) { return found }
+    let tries: u64 = 0
+    for by_line in [true, false] {
+        let units = split_units(chars_of(decode(found.input.stdin)), by_line)
+        let size = units.len()
+        while size > 0 {
+            let at: u64 = 0
+            while at < units.len() {
+                if tries == TRIES { return found }
+                tries += 1
+                let fewer = units.view_of()[..at].to_vec()
+                fewer.append_move(units.view_of()[std.num.min(at + size, units.len())..].to_vec())
+                let input = Given { args: found.input.args.clone(), stdin: encode(bytes_of(std.text.join(fewer, ""))) }
+                let again = record([copy_of(input)], header)?
+                let results = replay(again.trace, cmd, ignore_stderr)?
+                if count_failed(results) == 0 {
+                    at += size
+                } else if timed_out(results.view_of()[0]) {
+                    return found
+                } else {
+                    found = Difference { input, result: copy_result(results.view_of()[0]) }
+                    units = fewer
+                }
+            }
+            size = size / 2
+        }
+    }
+    found
+}
+
+fn timed_out(result: CaseResult) -> bool { result.fault is .Some(why) && why.starts_with("timed out") }
+
+// Below, bytes are text with one character per byte, as in Node, so that text and bytes that are not UTF-8 are changed alike.
+fn chars_of(bytes: [u8]) -> str {
+    let units: Vec<u16> = []
+    for byte in bytes { units.push(byte.to_u16()) }
+    utf8(units)
+}
+
+fn bytes_of(chars: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for c in chars.chars() { out.push(c.to_u8()) }
+    out
+}
+
+/// Lines, or else words, numbers, runs of bytes above 127, and every other byte by itself.
+fn split_units(chars: str, by_line: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let start: u64 = 0
+    let at: u64 = 0
+    let before: u64 = 0
+    for c in chars.chars() {
+        let kind: u64 = if by_line { 1 } else { kind_of(c) }
+        if at > start && (kind == 0 || kind != before) {
+            out.push(chars[start..at].clone())
+            start = at
+        }
+        at += utf8_len(c)
+        before = kind
+        if by_line && c == '\n' {
+            out.push(chars[start..at].clone())
+            start = at
+        }
+    }
+    if at > start { out.push(chars[start..at].clone()) }
+    out
+}
+
+fn is_ascii_digit(c: u32) -> bool { c >= '0' && c <= '9' }
+fn is_ascii_letter(c: u32) -> bool { (c | 32) >= 'a' && (c | 32) <= 'z' }
+
+/// 0 for a character that stands by itself.
+fn kind_of(c: u32) -> u64 { if is_ascii_letter(c) { 1 } else if is_ascii_digit(c) { 2 } else if c >= 128 { 3 } else { 0 } }
+
+/// What programs often get wrong. The last three cannot be in an argument.
+fn special() -> Vec<str> {
+    let out: Vec<str> = []
+    for text in [
+        "0", "1", "-1", "00", "01", "10", "2147483648", "9007199254740993", "18446744073709551616", "a", "Z", "_", "-", ".", ",", ":", "=", "#",
+        "\"", "'", "\\", "/", " ", "\t", "\n", "\r", "\r\n", "é", "\u{130}", "\u{A0}", "\u{2028}", "\u{FEFF}", "\u{1F600}",
+    ] { out.push(chars_of(std.bytes.of_str(text))) }
+    for bytes in ["\u{0}", "\u{FF}", "\u{E2}\u{82}"] { out.push(bytes.clone()) }
+    out
+}
+
+/// A new input, and the index of the case that its arguments came from.
+pub struct Made { input: Given, source: u64 }
+
+/// What `change` works on.
+@derive(Copy, std.Eq)
+enum Unit { Line, Piece, Arg, ArgPiece }
+
+/// Random choices, and the parts of the recorded inputs to choose from.
+struct Maker { state: u32, lines: Vec<str>, pieces: Vec<str>, args: Vec<str>, arg_pieces: Vec<str>, special: Vec<str> }
+
+/// New inputs, all different. Node must make the same ones, so every choice comes from `below`, in the same order.
+pub fn generate(cases: [Case], options: FuzzOptions) -> Vec<Made> {
+    let stdins: Vec<str> = []
+    let arg_lists: Vec<Vec<str>> = []
+    let seen: Set<str> = Set.new()
+    for i in 0..cases.len() {
+        seen.insert(key_of(cases[i].given))
+        stdins.push(chars_of(decode(cases[i].given.stdin)))
+        let args: Vec<str> = []
+        for arg in cases[i].given.to_input().args { args.push(chars_of(std.bytes.of_str(arg))) }
+        arg_lists.push(args)
+    }
+    let known_args: Vec<str> = []
+    for args in arg_lists { known_args.append_cloned(args) }
+    let m = Maker {
+        state: options.seed, lines: parts(stdins, true), pieces: parts(stdins, false), args: unique(known_args),
+        arg_pieces: parts(known_args, false), special: special(),
+    }
+
+    let out: Vec<Made> = []
+    while out.len() < options.runs {
+        let source = m.below(cases.len())
+        let args = arg_lists[source].clone()
+        let other = if m.below(2) == 0 { source } else { m.below(cases.len()) }
+        let stdin = stdins[other].clone()
+        for _ in 0..1 + m.below(4) {
+            if options.change_args && m.below(2) == 0 { args = m.change_args(args) } else { stdin = m.change_stdin(stdin) }
+        }
+        let changed = if options.change_args { args_json(args) } else { cases[source].given.args.clone() }
+        let input = Given { args: changed, stdin: encode(bytes_of(stdin)) }
+        if seen.insert(key_of(input)) { out.push(Made { input, source }) }
+    }
+    out
+}
+
+fn args_json(args: [str]) -> Json {
+    let items: Vec<Json> = []
+    for arg in args { items.push(text(std.text.from_utf8_lossy(bytes_of(arg)))) }
+    .List { items }
+}
+
+fn parts(all: [str], by_line: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    for chars in all { out.append_move(split_units(chars, by_line)) }
+    unique(out)
+}
+
+fn unique(all: [str]) -> Vec<str> {
+    let out: Set<str> = Set.new()
+    for one in all { out.insert(one.clone()) }
+    out.items()
+}
+
+/// A number below `n`, from mulberry32, which needs only 32-bit arithmetic.
+@overflow(wrap)
+fn Maker.below(mut m: Maker, n: u64) -> u64 {
+    m.state = m.state + 0x6D2B79F5
+    let t = (m.state ^ (m.state >> 15)) * (m.state | 1)
+    t = (t + (t ^ (t >> 7)) * (t | 61)) ^ t
+    (t ^ (t >> 14)).to_u64() % n
+}
+
+/// A recorded unit, or something from `special`.
+fn Maker.fresh(mut m: Maker, unit: Unit) -> str {
+    let known = match unit { .Line => m.lines.len(), .Piece => m.pieces.len(), .Arg => m.args.len(), .ArgPiece => m.arg_pieces.len() }
+    if known == 0 || (unit != .Line && m.below(2) == 0) {
+        let usable = m.special.len() - if unit == .Piece { 0 } else { 3 }
+        return m.special[m.below(usable)].clone()
+    }
+    let at = m.below(known)
+    match unit { .Line => m.lines[at].clone(), .Piece => m.pieces[at].clone(), .Arg => m.args[at].clone(), .ArgPiece => m.arg_pieces[at].clone() }
+}
+
+fn Maker.change(mut m: Maker, units: [str], unit: Unit) -> Vec<str> {
+    let how: u64 = if units.len() == 0 { 0 } else { m.below(6) }
+    let at = m.below(units.len() + if how == 0 { 1 } else { 0 })
+    let out = units[..at].to_vec()
+    let after = at + 1
+    match how {
+        0 => {
+            out.push(m.fresh(unit))
+            after = at
+        },
+        1 => out.push(m.fresh(unit)),
+        2 => out.push(m.tweak(units[at], unit)),
+        // Nearly the same twice, for programs that sort, compare or count.
+        3 => {
+            out.push(units[at].clone())
+            out.push(m.tweak(units[at], unit))
+        },
+        4 => after = std.num.min(after + m.below(3), units.len()),
+        _ => {
+            let swapped = units.to_vec()
+            swapped.swap(at, m.below(units.len()))
+            return swapped
+        },
+    }
+    out.append_move(units[after..].to_vec())
+    out
+}
+
+fn Maker.tweak(mut m: Maker, chars: str, unit: Unit) -> str {
+    match unit { .Line => m.change_pieces(chars, .Piece), .Arg => m.change_pieces(chars, .ArgPiece), _ => m.tweak_piece(chars) }
+}
+
+/// One more digit, or another case for the first letter.
+fn Maker.tweak_piece(mut m: Maker, piece: str) -> str {
+    let first = piece.byte(0)
+    if is_ascii_digit(first.to_u32()) { return if m.below(2) == 0 { "0$piece" } else { "$piece${m.below(10)}" } }
+    if !is_ascii_letter(first.to_u32()) { return piece.clone() }
+    // The cases of an ASCII letter are 32 apart.
+    "${chars_of([first ^ 32])}${piece[1..]}"
+}
+
+fn Maker.change_pieces(mut m: Maker, chars: str, unit: Unit) -> str { std.text.join(m.change(split_units(chars, false), unit), "") }
+
+fn Maker.change_stdin(mut m: Maker, stdin: str) -> str {
+    if m.below(2) == 0 && m.lines.len() > 0 { return std.text.join(m.change(split_units(stdin, true), .Line), "") }
+    m.change_pieces(stdin, .Piece)
+}
+
+fn Maker.change_args(mut m: Maker, args: [str]) -> Vec<str> {
+    if args.len() == 0 || m.below(2) == 0 { return m.change(args, .Arg) }
+    let out = args.to_vec()
+    let at = m.below(args.len())
+    out[at] = m.change_pieces(args[at], .ArgPiece)
+    out
+}

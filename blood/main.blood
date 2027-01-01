@@ -4,6 +4,7 @@ const USAGE: str = r#"usage:
   bloodify doctor
   bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
   bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
+  bloodify fuzz trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
   bloodify check trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
   bloodify gate trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
 
@@ -34,6 +35,7 @@ fn bloodify(args: [str]) -> u8
     match args[0] {
         "record" => run_record(rest)?,
         "replay" => run_replay(rest)?,
+        "fuzz" => run_fuzz(rest)?,
         "doctor" => {
             let _ = parse_args(rest, [], false)?
             let checks = doctor("blood", DOCTOR_TIMEOUT)?
@@ -96,6 +98,44 @@ fn run_replay(argv: [str]) -> u8
     print(if json { stringify(summarize(results)) } else { format_results(results) })
     if !json && !passed { print(CHANGED_FILES_HINT) }
     if passed { 0 } else { 1 }
+}
+
+fn run_fuzz(argv: [str]) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
+    fails { Interrupted, UsageError } {
+    let split = split_command(argv)?
+    let options: [Opt; 5] = [
+        Opt { name: "runs", takes_value: true }, Opt { name: "seed", takes_value: true }, Opt { name: "out", takes_value: true },
+        Opt { name: "args", takes_value: false }, Opt { name: "ignore", takes_value: true },
+    ]
+    let parsed = parse_args(argv[..split], options, true)?
+    let ignore_stderr = ignores_stderr(parsed)?
+    let .Some(runs) = positive_integer(js_number(parsed.last("runs").unwrap_or("200"))) else {
+        fail UsageError { message: "--runs must be a positive number" }
+    }
+    let wrong_seed = UsageError { message: "--seed must be a number from 1 to 4294967295" }
+    let given = match parsed.last("seed") { .Some(text) => positive_integer(js_number(text)), .None => Option.Some(random_seed()?) }
+    let .Some(seed) = given else { fail wrong_seed }
+    if seed > std.u32.MAX.to_u64() { fail wrong_seed }
+    let trace = read_trace(parsed.positionals)?
+    refuse_changed_original(trace, ignore_stderr)?
+    // First, so that a run that is stopped can be repeated.
+    print("seed $seed")
+    let options = FuzzOptions { runs, seed: seed.to_u32(), change_args: parsed.last("args").is_some(), ignore_stderr }
+    let fuzzed = fuzz(trace, argv[split + 1..], options)?
+    print(format_fuzzed(fuzzed))
+    if parsed.last("out") is .Some(out) { write_file(out, format_inputs(fuzzed))? }
+    if fuzzed.differed > 0 { return 1 }
+    if fuzzed.skipped.len() * 2 > runs { fail UsageError { message: "most inputs were skipped, so this is not a pass" } }
+    0
+}
+
+/// From 1 to 4294967295.
+fn random_seed() -> u64 needs { std.sys.Random } fails { UsageError } {
+    let bytes = random_bytes(8)?
+    let out: u64 = 0
+    for byte in bytes { out = (out << 8) | byte.to_u64() }
+    out % std.u32.MAX.to_u64() + 1
 }
 
 /// `check` is `gate` without the held-out inputs.

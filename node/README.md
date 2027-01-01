@@ -22,7 +22,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 bloodify doctor
 ```
 
-`record` and `replay` work without them.
+`record`, `replay` and `fuzz` work without them.
 
 ## Example
 
@@ -37,7 +37,7 @@ bloodify gate trace.jsonl --port port --held-out held.jsonl
 
 `gate` checks the port's permissions, runs its tests, builds it, replays the trace, then compares it with the original on inputs that are not in the trace. It does not check file or network side effects.
 
-While you write a port, `bloodify check trace.jsonl --port port` runs the same steps without the held-out inputs. It is not in release 0.1.0.
+While you write a port, `bloodify check trace.jsonl --port port` runs the same steps without the held-out inputs. `bloodify fuzz trace.jsonl -- <port cmd>` tries changed copies of the recorded inputs. They are not in release 0.1.0.
 
 ## More
 

@@ -47,13 +47,8 @@ fn judge_port(trace: Trace, options: GateOptions, given: Option<Vec<Given>>, pro
         }
     }
 
-    // Comes before the port's replay, so that a wrong folder or a changed original is not blamed on the port.
-    let drift = replay(trace, trace.header.cmd, options.ignore_stderr)?
-    if count_failed(drift) > 0 {
-        fail UsageError {
-            message: "the original no longer reproduces the trace. Run this in the folder where you ran record, or record again\n${format_results(drift)}",
-        }
-    }
+    // Comes before the port's replay.
+    refuse_changed_original(trace, options.ignore_stderr)?
 
     let replayed = replay(trace, [program.clone()], options.ignore_stderr)?
     let report = if count_failed(replayed) > 0 { format_results(replayed) } else { "" }
@@ -70,6 +65,17 @@ fn judge_port(trace: Trace, options: GateOptions, given: Option<Vec<Given>>, pro
     let ok = step("held-out replay of ${count(inputs.len())}", unseen)
     if options.ignore_stderr { warn_exits(held.trace) }
     ok
+}
+
+/// A wrong folder or a changed original must not be blamed on the port.
+pub fn refuse_changed_original(trace: Trace, ignore_stderr: bool)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let drift = replay(trace, trace.header.cmd, ignore_stderr)?
+    if count_failed(drift) == 0 { return }
+    fail UsageError {
+        message: "the original no longer reproduces the trace. Run this in the folder where you ran record, or record again\n${format_results(drift)}",
+    }
 }
 
 fn step(name: str, detail: str) -> bool needs { std.sys.Stdio } {

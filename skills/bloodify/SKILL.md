@@ -16,7 +16,7 @@ For any input, the port must print the same stdout and stderr and exit with the 
 
 ## Steps
 
-1. **Check the tools.** `bloodify doctor` must pass, and `bloodify --help` must list `check`. If not, see [Install](https://github.com/gridatek/bloodify#install). Release 0.1.0 has no `check`, so build from `main`.
+1. **Check the tools.** `bloodify doctor` must pass, and `bloodify --help` must list `check` and `fuzz`. If not, see [Install](https://github.com/gridatek/bloodify#install). Release 0.1.0 has neither, so build from `main`.
 2. **Read the original.** List its options, exit codes and error messages, and what it reads besides arguments and stdin.
 3. **Write inputs** in `in.jsonl`, one case per line: `{"args":["--lower"],"stdin":"Hello World"}`. Cover every branch and error, plus empty input, line endings, Unicode, and bytes that are not UTF-8 (`"stdin":{"b64":"/w=="}`). A short script is easier than typing these.
 4. **Record**, in the folder where you will also run `check`:
@@ -38,17 +38,20 @@ For any input, the port must print the same stdout and stderr and exit with the 
    - Replace the template's tests with your own. Run `blood check` until it is clean, and only then `blood test`.
 7. **Check** until it passes: `bloodify check trace.jsonl --port port`
    Exit 1 means the port is wrong. Exit 2 means it could not be judged: read the message before you change anything.
-8. **Try more inputs.** Generate a few hundred different random ones, many of them valid, so that they do not all end in an error. Keep them out of `port/`:
+8. **Try more inputs** with `fuzz`, which changes the recorded ones and lists those where the port differs:
 
    ```sh
-   bloodify record --inputs /tmp/random.jsonl --out /tmp/random-trace.jsonl -- <original command>
    (cd port && blood build -o /tmp/port-build)
-   bloodify replay /tmp/random-trace.jsonl -- /tmp/port-build
+   bloodify fuzz trace.jsonl --runs 500 --out /tmp/differs.jsonl -- /tmp/port-build
    ```
 
-   Add each input where they differ to `in.jsonl`, then go back to step 4.
+   - Exit 1: add the lines of `/tmp/differs.jsonl` to `in.jsonl`, then go back to step 4. Repeat until nothing differs.
+   - It stays close to what you recorded. If most recorded inputs end in an error, most new ones do too, so record more valid ones first.
+   - It changes only stdin. Add `--args` to change arguments too, but only if the original cannot write or delete files, or run other programs. Otherwise ask the user first.
+   - It never changes files. If the original reads files, write more of them and record those.
 9. **Hand over.** `check passed` does not prove the port right. Tell the user:
    - what you ported, and any behavior you are unsure of or did not test
+   - how many inputs `fuzz` tried, with its seed, and whether you used `--args`
    - bugs you found in the original
    - to write held-out inputs without showing them to you, outside your workspace, then run this in the same folder:
      `bloodify gate trace.jsonl --port port --held-out <file>`, with any `--allow` they agreed to

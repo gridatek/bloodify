@@ -23,9 +23,7 @@ pub fn with_temp_dir<R>(prefix: str, use_it: |str| -> R from { use_it } fails E)
 const LETTERS: str = "abcdefghijklmnopqrstuvwxyz234567"
 
 fn new_temp_dir(prefix: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Random } fails { UsageError } {
-    let random = try { std.sys.Random.bytes(16)? } catch {
-        std.os.Errno { code } => fail UsageError { message: "cannot get random bytes: error $code" },
-    }
+    let random = random_bytes(16)?
     let path = "${temp_root()}/$prefix"
     for byte in random { path.push_byte(std.bytes.of_str(LETTERS)[(byte % 32).to_u64()] & 127) }
     // Fails when anything has this name already, even a link.
@@ -33,6 +31,12 @@ fn new_temp_dir(prefix: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Ran
         std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, mkdir '$path'" },
     }
     path
+}
+
+pub fn random_bytes(count: u64) -> Vec<u8> needs { std.sys.Random } fails { UsageError } {
+    try { std.sys.Random.bytes(count)? } catch {
+        std.os.Errno { code } => fail UsageError { message: "cannot get random bytes: error $code" },
+    }
 }
 
 /// Node's `os.tmpdir()`.
