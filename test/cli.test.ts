@@ -103,6 +103,24 @@ test("fuzz: 0 when nothing differs, 1 when something does, with the inputs in --
   assert.equal(bloodify(["replay", "found.jsonl", ...port]).exit, 1);
 });
 
+test("fuzz does not shorten an input where the port times out, and stops when a shorter one does", () => {
+  writeFileSync(join(cwd, "hang.jsonl"), '{"args":[],"stdin":"one b\\ntwo\\nthree\\n"}\n');
+  assert.equal(bloodify(["record", "--inputs", "hang.jsonl", "--out", "hang.trace", "--timeout", "300", "--", "cat"]).exit, 0);
+  const portRuns = (script: string) => {
+    rmSync(join(cwd, "port-runs"), { force: true });
+    const r = bloodify(["fuzz", "hang.trace", "--runs", "3", "--seed", "1", "--", "sh", "-c", `echo >> port-runs; ${script}`]);
+    assert.equal(r.exit, 1);
+    return { stdout: r.stdout, runs: readFileSync(join(cwd, "port-runs"), "utf8").length };
+  };
+  const hangs = portRuns("exec sleep 30");
+  assert.equal(hangs.runs, 3);
+  assert.match(hangs.stdout, /: timed out after 300 ms\n3 inputs: 0 matched, 3 differed, 0 skipped\n$/);
+  // Wrong on every input, and the first shorter one, which is empty, hangs.
+  const later = portRuns('x=$(cat); [ -n "$x" ] || exec sleep 30');
+  assert.equal(later.runs, 6);
+  assert.doesNotMatch(later.stdout, /timed out/);
+});
+
 test("fuzz does not pass when most inputs were skipped, or when the original has changed", () => {
   writeFileSync(join(cwd, "a.jsonl"), '{"args":[],"stdin":"a"}\n');
   const unstable = ["--", "sh", "-c", '[ "$(cat)" = a ] && echo ok || echo $$'];

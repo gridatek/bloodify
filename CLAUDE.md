@@ -54,6 +54,7 @@ Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 
 - `replay` compares exit code, stdout and stderr exactly. When a case fails, its text report ends with a hint that files the program reads
   may have changed. `--json`, `check` and `gate` do not print it.
 - `fuzz` changes recorded inputs, runs the original under `record`'s rules and the port under `replay`'s, and lists the inputs that differ, shortened when it can.
+  It does not shorten an input where the port timed out, because each try could take the whole timeout.
   It changes only stdin. `--args` also changes arguments, which can make the original delete or overwrite files.
 - The same seed must give the same inputs in both versions. Both unit tests hold the same list, so change them together.
 - `fuzz` skips inputs that `record` would reject, and exits 2 when nothing differs but most were skipped. It says how many inputs matched, never that the port is correct.

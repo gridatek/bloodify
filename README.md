@@ -78,7 +78,7 @@ It takes the same `--ignore stderr` and `--allow`, and has the same exit codes. 
 bloodify fuzz trace.jsonl --out differs.jsonl -- port/slug
 ```
 
-It lists the inputs where the two differ. It first tries to shorten ten of them, so the bug is easier to see. `--out` writes the listed inputs over that file, as lines to add to `in.jsonl`.
+It lists the inputs where the two differ. It first tries to shorten ten of them, so the bug is easier to see, but not one where the port timed out. `--out` writes the listed inputs over that file, as lines to add to `in.jsonl`.
 
 | Option | Effect |
 |---|---|
@@ -91,6 +91,7 @@ It lists the inputs where the two differ. It first tries to shorten ten of them,
 - **Changed stdin can do harm too**, when a program takes file names or commands from it.
 - **It never changes files.** For a program that reads them, such as [`examples/envcheck`](examples/envcheck), record more files instead.
 - **It only finds what is close to the recorded inputs.** Record many kinds of valid input, and every option.
+- **A port that hangs makes it slow**, because each such input takes the whole timeout, 10 seconds by default. To make it faster, `record` again with a smaller `--timeout`, in milliseconds, that the original still meets.
 - **Some inputs are skipped:** the ones where the original is unstable, times out or exits 101. When most are, it exits 2 instead of passing.
 
 A run where nothing differs says how many inputs matched, not that the port is correct. Run it in the folder where you ran `record`. Like `check`, `fuzz` is not in release 0.1.0.

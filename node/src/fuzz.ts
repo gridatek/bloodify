@@ -146,8 +146,12 @@ export function generate(cases: Case[], { runs, seed, changeArgs }: { runs: numb
   return out;
 }
 
-/** Leave out lines, then pieces, of stdin while the port still differs. */
+/**
+ * Leave out lines, then pieces, of stdin while the port still differs. Stops as soon as the port times out, because
+ * every further try could take as long.
+ */
 function shorten(found: Difference, compare: (input: Input) => Difference | undefined): Difference {
+  if (timedOut(found)) return found;
   let tries = TRIES;
   for (const split of [lines, pieces]) {
     let units = split(decode(found.input.stdin).toString("latin1"));
@@ -157,12 +161,15 @@ function shorten(found: Difference, compare: (input: Input) => Difference | unde
         const fewer = [...units.slice(0, at), ...units.slice(at + size)];
         const shorter = compare({ args: found.input.args, stdin: encode(Buffer.from(fewer.join(""), "latin1")) });
         if (shorter === undefined) at += size;
+        else if (timedOut(shorter)) return found;
         else [found, units] = [shorter, fewer];
       }
     }
   }
   return found;
 }
+
+const timedOut = ({ result }: Difference): boolean => result.fault?.startsWith("timed out") ?? false;
 
 /** mulberry32, which needs only 32-bit arithmetic. Returns a number below `n`. */
 function random(seed: number): (n: number) => number {
