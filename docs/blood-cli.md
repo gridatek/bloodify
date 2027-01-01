@@ -53,11 +53,11 @@ Also in step 3: record the Node version on a few `bloodify replay` command lines
 | Working directory | `Command.cwd`, empty for the current one |
 | Command that cannot start | `std.sys.IoError`, reported as `cannot run <file>: ...` with exit 2 |
 
-`cli/run_tests.blood` runs all of this on 0.0.30.
+`blood/run_tests.blood` runs all of this on 0.0.30.
 
 ## Checked for `run`
 
-Run on 0.0.30, Linux x86-64, next to `src/run.ts` with the same 69 commands. 62 gave the same result.
+Run on 0.0.30, Linux x86-64, next to `node/src/run.ts` with the same 69 commands. 62 gave the same result.
 
 - The timeout fires when the program exits but its child holds stdout open, and keeps the output so far.
 - On a timeout, `abort` also kills what the program started. Node leaves it running. After a normal exit, both leave it running.
@@ -67,7 +67,7 @@ Run on 0.0.30, Linux x86-64, next to `src/run.ts` with the same 69 commands. 62 
 - Error names match for `ENOENT`, `EACCES` and `ENOTDIR`.
 - `Command.env` can hold the full environment or only `PATH` and the `--env` names, so either answer to that open question works.
 
-Blood cannot do these two things that Node does. We agreed to accept both rather than work around them, so the Blood version is not wrong here. Tests in `cli/run_tests.blood` pin them:
+Blood cannot do these two things that Node does. We agreed to accept both rather than work around them, so the Blood version is not wrong here. Tests in `blood/run_tests.blood` pin them:
 
 - **Find the program in the `PATH` it is given.** `spawn_io` searches Bloodify's own `PATH`. With `--env PATH` and a different `PATH` at replay, Node runs the program from the recorded `PATH`, and Blood fails with `ENOENT` or runs another one.
 - **Run a script without a `#!` line.** Node falls back to `/bin/sh`. Blood fails with `ENOEXEC`.

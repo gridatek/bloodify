@@ -31,7 +31,7 @@ jobs:
           node ../../node/src/cli.ts record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
           node ../../node/src/cli.ts gate trace.jsonl --port port --held-out held.jsonl
       - name: Check, lint and test the Blood CLI
-        working-directory: cli
+        working-directory: blood
         run: |
           blood check
           blood lint

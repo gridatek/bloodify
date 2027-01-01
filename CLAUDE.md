@@ -15,12 +15,12 @@ It records what the original does, replays the same inputs against the port, and
 
 - TypeScript run directly by Node (22.18+), no build step, no runtime dependencies.
 - Erasable TypeScript syntax only: no enums, namespaces or parameter properties.
-- Tests: `npm test`. It names `*.test.ts`, because a bare `node --test` also counts `test/bloodify.ts` as a passing test. `BLOODIFY_BIN=<program>` points `cli.test.ts`, `gate.test.ts` and `slug.test.ts` at another build of the CLI.
+- Tests: `npm test`, and `blood test` in `blood/`. `npm test` names `*.test.ts`, because a bare `node --test` also counts `test/bloodify.ts` as a passing test. `BLOODIFY_BIN=<program>` points `cli.test.ts`, `gate.test.ts` and `slug.test.ts` at another build of the CLI.
 
 ## Layout
 
 ```
-cli/             the CLI in Blood, in progress (docs/blood-cli.md): run.blood
+blood/           the CLI in Blood, in progress (docs/blood-cli.md): run.blood
 node/            the CLI for Node: package.json
   src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts gate.ts permissions.ts
   test/          its unit tests
@@ -29,7 +29,7 @@ examples/slug/   slug.mjs in.jsonl held.jsonl port/
 templates/port/  starter port to copy, whose tests run on in-memory fakes
 ```
 
-`run.ts` spawns one case and captures its result. Diffing lives in `replay.ts`. `blood/` will hold the CLI in Blood (docs/blood-cli.md).
+`run.ts` spawns one case and captures its result. Diffing lives in `replay.ts`.
 The root `package.json` only makes the shared tests ES modules and runs all tests.
 
 ## CLI
