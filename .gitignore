@@ -2,3 +2,5 @@
 node_modules/
 .env
 .env.*
+trace.jsonl
+/examples/slug/port/slug

@@ -1,0 +1,21 @@
+namespace slug
+
+test "joins words with one dash" {
+    assert slugify("  Hello,  World! ", false).to_str()? == "Hello-World"
+}
+
+test "lowers ASCII letters" {
+    assert slugify("Hello World", true).to_str()? == "hello-world"
+}
+
+test "treats non-ASCII bytes as separators" {
+    assert slugify("Crème", true).to_str()? == "cr-me"
+}
+
+test "main reads stdin and writes the slug" {
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("Hello World")
+        assert main()? == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "Hello-World\n"
+    }
+}

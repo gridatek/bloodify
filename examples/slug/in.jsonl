@@ -1,0 +1,7 @@
+{"args":["--lower"],"stdin":"Hello World"}
+{"args":[],"stdin":"Hello World"}
+{"args":["--lower"],"stdin":"  -- Blood:  0.0.30! --\n"}
+{"args":["--lower"],"stdin":"Crème Brûlée"}
+{"args":[],"stdin":{"b64":"YWL/Y2Q="}}
+{"args":[],"stdin":""}
+{"args":["--upper"],"stdin":"Hello World"}

@@ -1,0 +1,73 @@
+import { run } from "./run.ts";
+import { decode } from "./trace.ts";
+import type { Output, Stream, Trace } from "./trace.ts";
+
+/** Blood programs exit 101 on a trap, which is always a bug in the port. */
+const TRAP_EXIT = 101;
+
+export type Diff =
+  | { field: "exit"; expected: number; actual: number }
+  | { field: "stdout" | "stderr"; expected: Stream; actual: Stream };
+export type CaseResult = { id: string; pass: boolean; fault?: string; diffs: Diff[] };
+export type ReplayOptions = { ignoreStderr?: boolean };
+
+export function replay(trace: Trace, cmd: string[], options: ReplayOptions = {}): CaseResult[] {
+  const { env, timeout_ms } = trace.header;
+  return trace.cases.map((c) => {
+    const actual = run(cmd, c, { env, timeout_ms });
+    if ("fault" in actual) return { id: c.id, pass: false, fault: actual.fault, diffs: [] };
+    const diffs = diff(c.out, actual, options);
+    if (actual.exit === TRAP_EXIT) {
+      return { id: c.id, pass: false, fault: `trapped (exit ${TRAP_EXIT})`, diffs };
+    }
+    return { id: c.id, pass: diffs.length === 0, diffs };
+  });
+}
+
+export function diff(expected: Output, actual: Output, options: ReplayOptions = {}): Diff[] {
+  const diffs: Diff[] = [];
+  if (expected.exit !== actual.exit) {
+    diffs.push({ field: "exit", expected: expected.exit, actual: actual.exit });
+  }
+  for (const field of ["stdout", "stderr"] as const) {
+    if (field === "stderr" && options.ignoreStderr) continue;
+    if (!decode(expected[field]).equals(decode(actual[field]))) {
+      diffs.push({ field, expected: expected[field], actual: actual[field] });
+    }
+  }
+  return diffs;
+}
+
+export function summarize(results: CaseResult[]) {
+  const failed = results.filter((r) => !r.pass).length;
+  return { pass: failed === 0, total: results.length, failed, cases: results };
+}
+
+export function formatResults(results: CaseResult[]): string {
+  const lines = results.flatMap((r) => [
+    `${r.pass ? "ok  " : "FAIL"} ${r.id}${r.fault ? `: ${r.fault}` : ""}`,
+    ...r.diffs.flatMap(formatDiff),
+  ]);
+  const { total, failed } = summarize(results);
+  return [...lines, `${total} cases, ${failed} failed`].join("\n");
+}
+
+function formatDiff(d: Diff): string[] {
+  if (d.field === "exit") return [`  exit: expected ${d.expected}, got ${d.actual}`];
+  const [expected, actual] = [show(d.expected), show(d.actual)];
+  let at = 0;
+  while (at < expected.length && expected[at] === actual[at]) at++;
+  return [
+    `  ${d.field}: differs at character ${at}`,
+    `    expected ${excerpt(expected, at)}`,
+    `    got      ${excerpt(actual, at)}`,
+  ];
+}
+
+const show = (s: Stream): string => (typeof s === "string" ? s : `b64:${s.b64}`);
+
+/** The text around `at`, quoted, with `...` where it was cut. */
+function excerpt(text: string, at: number): string {
+  const [from, to] = [Math.max(0, at - 20), at + 60];
+  return (from > 0 ? "..." : "") + JSON.stringify(text.slice(from, to)) + (to < text.length ? "..." : "");
+}

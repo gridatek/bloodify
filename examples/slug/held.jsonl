@@ -1,0 +1,5 @@
+{"args":["--lower"],"stdin":"The Quick, Brown FOX\njumps\tover"}
+{"args":[],"stdin":"a--b__c"}
+{"args":["--lower","--lower"],"stdin":"Twice"}
+{"args":["--lower"],"stdin":"日本語"}
+{"args":["--lower","-x"],"stdin":""}

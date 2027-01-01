@@ -60,13 +60,17 @@ Trace file, a header and then one case per line:
 
 Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 
-## Blood facts (from the 0.0.30 docs, not yet verified here)
+## Blood facts (checked on 0.0.30, Linux x86-64)
+
+`bloodify doctor` checks these against the installed toolchain. Change both together.
 
 - Signature order: `fn f(x: T) -> U needs { S } fails { E }`. Tests supply fakes with `provide { ... }`.
 - Built programs exit 101 on a trap and 1 on an uncaught failure. Always fail a port that exits 101,
   and compare stderr by default so a crash cannot pass as an expected exit 1.
-- `blood check`, `test` and `build` exit 2 outside a package. `blood test` exits 2 when nothing matches.
-- No JSON output is documented for `blood test`, so rely on exit codes.
+- `blood check`, `test` and `build` exit 2 outside a package. `blood test` exits 2 when nothing
+  matches and also when the code does not compile, so read its result after `blood check` passes.
+- `blood test --json` prints a one-object report (`ok`, `exit_code`, `passed`, `failed`, `refused`, ...) on stdout.
+  Its shape is undocumented, so gate on exit codes and use the report only for detail.
 - Exported FFI functions cannot use `fails`.
 
 ## Milestones
