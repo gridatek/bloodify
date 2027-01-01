@@ -104,3 +104,7 @@ node --test '**/*.test.ts'
 The second command needs Node. It tests the Node version and compares the two. Tests that need Blood are skipped when it is not installed.
 
 `cli.test.ts`, `gate.test.ts` and `slug.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set. CI runs them on both.
+
+## License
+
+[MIT](LICENSE)
