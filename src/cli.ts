@@ -2,16 +2,19 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { doctor, formatChecks } from "./doctor.ts";
+import { gate } from "./gate.ts";
 import { record } from "./record.ts";
 import { formatResults, replay, summarize } from "./replay.ts";
 import { formatTrace, parseInputs, parseTrace, UsageError } from "./trace.ts";
+import type { Trace } from "./trace.ts";
 
 const USAGE = `usage:
   bloodify doctor
   bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
   bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
+  bloodify gate trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr]
 
-exit codes: 0 pass, 1 mismatch, 2 usage or toolchain error`;
+exit codes: 0 pass, 1 mismatch or failed gate step, 2 usage error, broken toolchain or unusable original`;
 
 function main([verb, ...rest]: string[]): number {
   switch (verb) {
@@ -22,7 +25,7 @@ function main([verb, ...rest]: string[]): number {
     case "replay":
       return runReplay(rest);
     case "gate":
-      throw new UsageError("gate is not built yet");
+      return runGate(rest);
     case "-h":
     case "--help":
       console.log(USAGE);
@@ -81,16 +84,39 @@ function runReplay(argv: string[]): number {
     allowPositionals: true,
     options: { ignore: { type: "string" }, json: { type: "boolean", default: false } },
   });
-  const [file, ...extra] = positionals;
-  if (file === undefined || extra.length > 0) throw new UsageError("replay needs exactly one trace file");
-  if (values.ignore !== undefined && values.ignore !== "stderr") throw new UsageError("--ignore only takes stderr");
-
-  const results = replay(parseTrace(readFileSync(file, "utf8"), file), cmd, {
-    ignoreStderr: values.ignore === "stderr",
-  });
+  const ignoreStderr = ignoresStderr(values.ignore);
+  const results = replay(readTrace(positionals), cmd, { ignoreStderr });
   const summary = summarize(results);
   console.log(values.json ? JSON.stringify(summary) : formatResults(results));
   return summary.pass ? 0 : 1;
+}
+
+function runGate(argv: string[]): number {
+  try {
+    const { values, positionals } = parseArgs({
+      args: argv,
+      allowPositionals: true,
+      options: { port: { type: "string" }, "held-out": { type: "string" }, ignore: { type: "string" } },
+    });
+    const { port, "held-out": heldOut } = values;
+    if (port === undefined || heldOut === undefined) throw new UsageError("gate needs --port and --held-out");
+    const ignoreStderr = ignoresStderr(values.ignore);
+    const passed = gate({ trace: readTrace(positionals), port, heldOut, ignoreStderr, print: console.log });
+    console.log(passed ? "gate passed" : "gate failed");
+    return passed ? 0 : 1;
+  } finally {
+    console.log("note: file and network side effects are not checked");
+  }
+}
+
+function readTrace([file, ...extra]: string[]): Trace {
+  if (file === undefined || extra.length > 0) throw new UsageError("expected exactly one trace file");
+  return parseTrace(readFileSync(file, "utf8"), file);
+}
+
+function ignoresStderr(ignore: string | undefined): boolean {
+  if (ignore !== undefined && ignore !== "stderr") throw new UsageError("--ignore only takes stderr");
+  return ignore === "stderr";
 }
 
 function splitCommand(argv: string[]): [args: string[], cmd: string[]] {

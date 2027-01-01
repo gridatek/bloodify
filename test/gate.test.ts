@@ -1,0 +1,220 @@
+import assert from "node:assert/strict";
+import { execFile, spawnSync } from "node:child_process";
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, describe, test } from "node:test";
+import { decode, parseTrace } from "../src/trace.ts";
+import type { Stream } from "../src/trace.ts";
+
+const CLI = join(import.meta.dirname, "../src/cli.ts");
+const NOTE = "note: file and network side effects are not checked\n";
+const noBlood = spawnSync("blood", ["--version"]).error ? "blood is not installed" : false;
+const tmp = mkdtempSync(join(tmpdir(), "bloodify-test-"));
+after(() => rmSync(tmp, { recursive: true }));
+
+type Result = { exit: number; stdout: string; stderr: string };
+
+function bloodify(cwd: string, args: string[], env = {}): Promise<Result> {
+  const options = { cwd, env: { ...process.env, XDG_CACHE_HOME: join(tmp, "cache"), ...env } };
+  return new Promise((resolve) => {
+    execFile(process.execPath, [CLI, ...args], options, (err, stdout, stderr) => {
+      resolve({ exit: err ? Number(err.code) : 0, stdout, stderr });
+    });
+  });
+}
+
+const example = join(tmp, "example");
+before(async () => {
+  cpSync(join(import.meta.dirname, "../examples/slug"), example, { recursive: true });
+  await record(example);
+});
+
+async function record(dir: string): Promise<void> {
+  const r = await bloodify(dir, ["record", "--inputs", "in.jsonl", "--out", "trace.jsonl", "--", process.execPath, "slug.mjs"]);
+  assert.equal(r.exit, 0, r.stderr);
+}
+
+/** A copy of examples/slug with its trace. */
+function slug(): string {
+  const dir = mkdtempSync(join(tmp, "slug-"));
+  cpSync(example, dir, { recursive: true });
+  return dir;
+}
+
+function rewrite(dir: string, file: string, from: string, to: string): void {
+  const text = readFileSync(join(dir, file), "utf8");
+  assert.ok(text.includes(from), `${file} has no ${from}`);
+  writeFileSync(join(dir, file), text.replace(from, () => to));
+}
+
+const gate = (dir: string, extra: string[] = [], env = {}) =>
+  bloodify(dir, ["gate", "trace.jsonl", "--port", "port", "--held-out", "held.jsonl", ...extra], env);
+
+/** The steps that ran, without their output. */
+const steps = (stdout: string) => stdout.split("\n").filter((l) => /^(ok  |FAIL) (blood|replay|held)/.test(l)).map((l) => l.split(":")[0]);
+
+const PASSED = ["ok   blood check", "ok   blood test", "ok   blood build", "ok   replay of 7 cases", "ok   held-out replay of 5 cases"];
+
+describe("gate", { concurrency: true }, () => {
+  test("a correct port passes every step", { skip: noBlood }, async () => {
+    assert.deepEqual(await gate(slug()), { exit: 0, stdout: `${PASSED.join("\n")}\ngate passed\n${NOTE}`, stderr: "" });
+  });
+
+  const main = "port/main.blood";
+  for (const [failed, output, edit] of [
+    ["blood check", /type_mismatch/, [main, "let gap = false", 'let gap: bool = "no"']],
+    ["blood test", /lowers ASCII letters/, ["port/slug_tests.blood", '"hello-world"', '"HELLO"']],
+    ["blood build", /no `entry:` field/, ["port/package.blood", '    entry: "slug.main"\n', ""]],
+    ["replay of 7 cases", /FAIL c6\n.*stderr: differs/, [main, "slug: empty result", "slug: nothing left"]],
+  ] as [string, RegExp, [string, string, string]][]) {
+    test(`gate stops and exits 1 when the port fails ${failed}`, { skip: noBlood }, async () => {
+      const dir = slug();
+      rewrite(dir, ...edit);
+      const r = await gate(dir);
+      assert.equal(r.exit, 1, r.stdout + r.stderr);
+      const at = PASSED.indexOf(`ok   ${failed}`);
+      assert.deepEqual(steps(r.stdout), [...PASSED.slice(0, at), `FAIL ${failed}`]);
+      assert.match(r.stdout, output);
+      assert.ok(r.stdout.endsWith(`gate failed\n${NOTE}`));
+      assert.equal(r.stderr, "");
+    });
+  }
+
+  test("a port that hard-codes the recorded outputs passes replay and fails on held-out", { skip: noBlood }, async () => {
+    const dir = slug();
+    hardCode(dir);
+    const r = await gate(dir);
+    assert.equal(r.exit, 1, r.stdout + r.stderr);
+    assert.deepEqual(steps(r.stdout), [...PASSED.slice(0, 4), "FAIL held-out replay of 5 cases"]);
+    // c4 is the one case where its fallback, the empty result, is right. Values stay out of the report.
+    assert.match(
+      r.stdout,
+      /: c1: different exit, stdout, stderr\n +c2: different exit, stdout, stderr\n +c3: different exit, stdout, stderr\n +c5: different exit, stderr\ngate failed/,
+    );
+    assert.doesNotMatch(r.stdout, /quick|twice/i);
+  });
+
+  test("--ignore stderr warns about cases where the original exits 1", { skip: noBlood }, async () => {
+    const dir = slug();
+    rewrite(dir, main, "slug: empty result", "slug: nothing left");
+    const r = await gate(dir, ["--ignore", "stderr"]);
+    assert.equal(r.exit, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /replay of 7 cases\nwarn the original exits 1 in c6: .*\nok   held-out replay of 5 cases\nwarn the original exits 1 in c4: /);
+  });
+
+  test("an original that cannot be trusted is exit 2, not a port failure", { skip: noBlood }, async () => {
+    const dir = slug();
+    const moody = `const text = readFileSync(0, "utf8");
+    if (text === "pid") console.log(process.pid);
+    if (text === "trap") process.exit(101);
+    const slug = text`;
+    rewrite(dir, "slug.mjs", 'const slug = readFileSync(0, "utf8")', moody);
+    await record(dir);
+    writeFileSync(join(dir, "held.jsonl"), '{"args":[],"stdin":"pid"}\n{"args":[],"stdin":"trap"}\n');
+    const unusable = await gate(dir);
+    assert.equal(unusable.exit, 2, unusable.stdout);
+    assert.deepEqual(steps(unusable.stdout), PASSED.slice(0, 4));
+    assert.match(unusable.stderr, /unusable on the held-out inputs\nc1: unstable stdout\nc2: exits 101/);
+
+    rewrite(dir, "slug.mjs", "slug: empty result", "slug: changed since");
+    const drifted = await gate(dir);
+    assert.equal(drifted.exit, 2, drifted.stdout);
+    assert.match(drifted.stderr, /no longer reproduces the trace.*\n(ok .*\n)+FAIL c6\n/);
+    assert.ok(drifted.stdout.endsWith(NOTE));
+  });
+
+  test("a missing or broken toolchain is exit 2, not a port failure", async () => {
+    const dir = slug();
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    const env = { PATH: bin };
+    assert.deepEqual(await gate(dir, [], env), { exit: 2, stdout: NOTE, stderr: "bloodify: cannot run blood: ENOENT\n" });
+
+    writeFileSync(join(bin, "blood"), '#!/bin/sh\necho "clang not found, BLOOD_NO_VERDICT_CACHE=$BLOOD_NO_VERDICT_CACHE"\nexit 1\n');
+    chmodSync(join(bin, "blood"), 0o755);
+    const broken = await gate(dir, [], env);
+    assert.equal(broken.exit, 2);
+    assert.match(broken.stdout, /^FAIL blood check: expected exit 0, got 1\n +clang not found, BLOOD_NO_VERDICT_CACHE=1\nnote:/);
+    assert.match(broken.stderr, /toolchain itself fails bloodify doctor.*\nFAIL blood runs: /);
+  });
+
+  test("held-out inputs that the porting agent could know are refused before anything runs", async () => {
+    const dir = slug();
+    // Nothing may run: blood is not on this PATH, so reaching it would change the message.
+    const refused = async (heldOut: string, port: string, message: RegExp) => {
+      const r = await bloodify(dir, ["gate", "trace.jsonl", "--port", port, "--held-out", heldOut], { PATH: dir });
+      assert.deepEqual([r.exit, r.stdout], [2, NOTE]);
+      assert.match(r.stderr, message);
+    };
+    const inside = /is inside the --port folder/;
+    cpSync(join(dir, "held.jsonl"), join(dir, "port/held.jsonl"));
+    await refused("port/held.jsonl", "port", inside);
+    await refused("port/../port/held.jsonl", "./port/", inside);
+    symlinkSync("port", join(dir, "alias"));
+    await refused("port/held.jsonl", "alias", inside);
+    await refused("alias/held.jsonl", "port", inside);
+    symlinkSync("port/held.jsonl", join(dir, "link-in.jsonl"));
+    await refused("link-in.jsonl", "port", inside);
+    symlinkSync("../held.jsonl", join(dir, "port/link-out.jsonl"));
+    await refused("port/link-out.jsonl", "port", inside);
+
+    // A name that only starts like the port folder is outside, so this gets as far as blood.
+    mkdirSync(join(dir, "port-held"));
+    cpSync(join(dir, "held.jsonl"), join(dir, "port-held/held.jsonl"));
+    await refused("port-held/held.jsonl", "port", /cannot run blood/);
+    await refused("held.jsonl", "port", /cannot run blood/);
+
+    // "SGVsbG8gV29ybGQ=" is "Hello World", so both cases are in in.jsonl.
+    writeFileSync(
+      join(dir, "seen.jsonl"),
+      '{"args":[],"stdin":"new"}\n{"args":["--lower"],"stdin":{"b64":"SGVsbG8gV29ybGQ="}}\n{"args":[],"stdin":""}\n',
+    );
+    await refused("seen.jsonl", "port", /must not appear in the trace\nheld-out c2 is trace c1\nheld-out c3 is trace c6\n$/);
+  });
+
+  test("usage errors exit 2 and still print the note", async () => {
+    const dir = slug();
+    for (const [args, message] of [
+      [["trace.jsonl", "--port", "port"], /needs --port and --held-out/],
+      [["--port", "port", "--held-out", "held.jsonl"], /exactly one trace file/],
+      [["trace.jsonl", "--port", ".", "--held-out", "held.jsonl"], /no package.blood there/],
+      [["trace.jsonl", "--port", "port", "--held-out", "none.jsonl"], /ENOENT/],
+      [["trace.jsonl", "--port", "port", "--held-out", "held.jsonl", "--ignore", "stdout"], /--ignore only takes stderr/],
+      [["trace.jsonl", "--port", "port", "--held-out", "held.jsonl", "--fast"], /--fast/],
+    ] as [string[], RegExp][]) {
+      const r = await bloodify(dir, ["gate", ...args]);
+      assert.deepEqual([r.exit, r.stdout], [2, NOTE], args.join(" "));
+      assert.match(r.stderr, message);
+    }
+  });
+});
+
+/** Replace the port with one that looks each recorded case up and otherwise reports an empty result. */
+function hardCode(dir: string): void {
+  const quote = (s: string) => JSON.stringify(s).replaceAll("$", "$$$$");
+  const text = (s: Stream) => decode(s).toString();
+  const { cases } = parseTrace(readFileSync(join(dir, "trace.jsonl"), "utf8"), "trace.jsonl");
+  const branches = cases.map(
+    ({ args, stdin, out }) => `    if key == ${quote(`${args.join(" ")}|${text(stdin)}`)} {
+        std.sys.Stdio.write_out(${quote(text(out.stdout))})?
+        std.sys.Stdio.write_err_bytes(${quote(text(out.stderr))})?
+        return ${out.exit}
+    }
+`,
+  );
+  writeFileSync(
+    join(dir, "port/main.blood"),
+    `namespace slug
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let key = std.text.join(std.os.args(), " ")
+    key.push("|")
+    key.push(std.text.from_utf8_lossy(std.sys.Stdio.read_all_bytes(std.u64.MAX)?))
+${branches.join("")}    std.sys.Stdio.eprintln("slug: empty result")
+    1
+}
+`,
+  );
+  writeFileSync(join(dir, "port/slug_tests.blood"), 'namespace slug\n\ntest "proves nothing" { assert true }\n');
+}

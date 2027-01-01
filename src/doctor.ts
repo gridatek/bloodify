@@ -121,7 +121,7 @@ function probe(blood: string, timeout_ms: number, root: string): Check[] {
 }
 
 /** What went wrong, with the program's output, or "" when it exited with `want`. */
-function problem(got: Output | Fault, want: number): string {
+export function problem(got: Output | Fault, want: number): string {
   if ("exit" in got && got.exit === want) return "";
   const what = "fault" in got ? got.fault : `expected exit ${want}, got ${got.exit}`;
   return `${what}\n${text(got)}`.trim();
