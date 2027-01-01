@@ -1,24 +1,25 @@
 ---
 name: bloodify
-description: Port a command-line program to the Blood language with the bloodify CLI, and check the port against the original. Use when asked to port, rewrite or translate a program to Blood, or to choose what to port.
+description: Port a command-line program, or a single JavaScript or TypeScript function, to the Blood language with the bloodify CLI, and check the port against the original. Use when asked to port, rewrite or translate a program or such a function to Blood, or to choose what to port.
 ---
 
-# Port a command-line program to Blood
+# Port a program or a function to Blood
 
-For any input, the port must print the same stdout and stderr and exit with the same code as the original. The [README](https://github.com/gridatek/bloodify#readme) explains each command.
+For any input, the port of a program must print the same stdout and stderr and exit with the same code as the original. The port of a function must return the same result or throw the same error. The [README](https://github.com/gridatek/bloodify#readme) explains each command.
 
 ## Rules
 
 - **Never change the original** to make the port pass. If it has a bug, port the bug and report it to the user.
 - **Never hard-code recorded outputs.** Port the logic. The user will run `gate` on inputs you have not seen.
 - **Never look for held-out inputs**, the ones the user keeps for `gate`. If you come across them, stop reading and tell the user. Inputs you make up yourself are fine, but they are not held-out.
+- **Ask before you read a function's trace that the user recorded.** It holds real arguments and results as plain text, which can include passwords and personal data. `check` and `replay` print parts of it when a case differs, so running them counts as reading it.
 - **Ask the user before you use `--allow`.** Say what the original needs it for, and wait for the answer.
 
 ## Steps
 
 1. **Know what to port.**
    - If the user has not chosen, read the code and [What to port first](https://github.com/gridatek/bloodify/blob/main/docs/what-to-port.md). Suggest up to three candidates, each with why it fits and what would not be checked. If nothing fits, say so. Then wait for the user to choose.
-   - For a single JavaScript or TypeScript function, follow [Port one function of a Node app](https://github.com/gridatek/bloodify/blob/main/docs/porting-a-function.md) instead of the steps below. The rules above still apply.
+   - For a single JavaScript or TypeScript function, follow [Port one function of a Node app](https://github.com/gridatek/bloodify/blob/main/docs/porting-a-function.md) in place of steps 4, 5, 6 and 9 (inputs, recording, the template and `fuzz`). The rules and the other steps still apply: checking the tools, reading the original, the Blood tips, `check` and the handover.
 2. **Check the tools.** `bloodify doctor` must pass, and `bloodify --help` must list `check` and `fuzz`. If not, see [Install](https://github.com/gridatek/bloodify#install). Release 0.1.0 has neither, so build from `main`.
 3. **Read the original.** List its options, exit codes and error messages, and what it reads besides arguments and stdin.
 4. **Write inputs** in `in.jsonl`, one case per line: `{"args":["--lower"],"stdin":"Hello World"}`. Cover every branch and error, plus empty input, line endings, Unicode, and bytes that are not UTF-8 (`"stdin":{"b64":"/w=="}`). A short script is easier than typing these.
@@ -54,7 +55,8 @@ For any input, the port must print the same stdout and stderr and exit with the 
    - It never changes files. If the original reads files, write more of them and record those.
 10. **Hand over.** `check passed` does not prove the port right. Tell the user:
     - what you ported, and any behavior you are unsure of or did not test
-    - how many inputs `fuzz` tried, with its seed, and whether you used `--args`
+    - for a program, how many inputs `fuzz` tried, with its seed, and whether you used `--args`
     - bugs you found in the original
     - to write held-out inputs without showing them to you, outside your workspace, then run this in the same folder:
       `bloodify gate trace.jsonl --port port --held-out <file>`, with any `--allow` they agreed to
+    - for a function, whether you replayed the `.wasm` after your last change to the port, and that they should also replay it on their held-out calls, because `gate` tests only the native build. Step 5 of the function guide has the commands
