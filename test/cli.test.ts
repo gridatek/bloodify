@@ -92,12 +92,13 @@ test("fuzz: 0 when nothing differs, 1 when something does, with the inputs in --
   assert.equal(readFileSync(join(cwd, "same.jsonl"), "utf8"), "");
 
   const port = ["--", "sh", "-c", "tr b x"];
-  const bad = fuzz("--out", "differs.jsonl", ...port);
+  const bad = fuzz("--seed", "7", "--out", "differs.jsonl", ...port);
   assert.equal(bad.exit, 1);
-  assert.match(bad.stdout, /^seed \d+\nFAIL {"args":\["-"\],"stdin":"b"}\n/);
-  // What --out writes is ready to record, and the printed seed gives the same again.
-  const seed = /\d+/.exec(bad.stdout)![0];
-  assert.deepEqual(fuzz("--seed", seed, ...port), bad);
+  assert.match(bad.stdout, /^seed 7\nFAIL {"args":\["-"\],"stdin":"b"}\n/);
+  // Without --seed it picks one, and the printed seed gives the same again.
+  const random = fuzz(...port);
+  assert.deepEqual(fuzz("--seed", /^seed (\d+)\n/.exec(random.stdout)![1]!, ...port), random);
+  // What --out writes is ready to record.
   assert.equal(bloodify(["record", "--inputs", "differs.jsonl", "--out", "found.jsonl", "--", "cat"]).exit, 0);
   assert.equal(bloodify(["replay", "found.jsonl", ...port]).exit, 1);
 });
@@ -106,7 +107,7 @@ test("fuzz does not pass when most inputs were skipped, or when the original has
   writeFileSync(join(cwd, "a.jsonl"), '{"args":[],"stdin":"a"}\n');
   const unstable = ["--", "sh", "-c", '[ "$(cat)" = a ] && echo ok || echo $$'];
   assert.equal(bloodify(["record", "--inputs", "a.jsonl", "--out", "skips.jsonl", ...unstable]).exit, 0);
-  const r = bloodify(["fuzz", "skips.jsonl", "--runs", "10", "--", "echo", "ok"]);
+  const r = bloodify(["fuzz", "skips.jsonl", "--runs", "10", "--seed", "7", "--", "echo", "ok"]);
   assert.equal(r.exit, 2);
   assert.match(r.stdout, /\n10 inputs: 0 matched, 0 differed, 10 skipped\nnote: .* The first one: unstable stdout\n$/);
   assert.equal(r.stderr, "bloodify: most inputs were skipped, so this is not a pass\n");
