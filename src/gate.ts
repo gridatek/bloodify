@@ -46,9 +46,9 @@ export function gate({ trace, port, heldOut, ignoreStderr, allow, print }: GateO
     const options = { cwd: port, timeout_ms: 0, env: { BLOOD_NO_VERDICT_CACHE: "1" } };
 
     // Comes before any of the port's code runs, since a test that can write files could change the port.
-    const { broken, detail } = excess(port, allow, options);
+    const { detail, fault } = excess(port, allow, options);
     if (!step("permissions", detail)) {
-      if (broken) refuseBrokenToolchain();
+      if (fault) refuseBrokenToolchain();
       return false;
     }
     if (allow.length > 0) {

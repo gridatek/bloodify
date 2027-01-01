@@ -167,7 +167,7 @@ describe("gate", { concurrency: true }, () => {
 
     const dependency = withHelper(', caps: [.Stdio], ffi: Ffi { symbols: ["system"] }');
     rewrite(dependency, manifest, "    entry:", '    deps: [Dep { name: "helper", caps: [.Stdio], allow_ffi: true }]\n    entry:');
-    await refused(dependency, /helper: ffi lets it call C code.*\n.*slug: allow_ffi lets a dependency/);
+    await refused(dependency, /helper: ffi lets it call C code.*\n.*slug: allow_ffi lets helper call C code/);
 
     const harmless = await gate(withHelper(", caps: [.Stdio]"));
     assert.equal(harmless.exit, 0, harmless.stdout + harmless.stderr);
@@ -179,19 +179,62 @@ describe("gate", { concurrency: true }, () => {
     const passed = await gate(disabled);
     assert.equal(passed.exit, 0, passed.stdout + passed.stderr);
     rewrite(disabled, manifest, off, "allow_ffi: true, allow_callbacks: []");
-    await refused(disabled, /slug: allow_ffi lets a dependency/);
+    await refused(disabled, /slug: allow_ffi lets helper call C code/);
   });
 
-  test("a toolchain whose workspace report is missing or different is exit 2", { skip: noBlood }, async () => {
+  test("a manifest is judged by its fields, not by its strings and comments", { skip: noBlood }, async () => {
+    const manifest = "port/package.blood";
+    const add = (dir: string, fields: string) => rewrite(dir, manifest, "    entry:", `    ${fields}\n    entry:`);
+
+    const named = slug();
+    mkdirSync(join(named, "port/test_caps"));
+    writeFileSync(join(named, "port/workspace.blood"), 'Workspace { members: [".", "test_caps"] }\n');
+    writeFileSync(join(named, "port/test_caps/package.blood"), 'Package { name: "test_caps", caps: [.Stdio] }\n');
+    writeFileSync(join(named, "port/test_caps/lib.blood"), "namespace test_caps\n\npub fn one() -> u64 { 1 }\n");
+    add(named, '// test_caps: [.Fs] and allow_ffi: true are not wanted\n    deps: [Dep { name: "test_caps", caps: [.Stdio] }]');
+    add(named, "test_caps: [ // none ]\n    ]");
+    const passed = await gate(named);
+    assert.equal(passed.exit, 0, passed.stdout + passed.stderr);
+
+    // Each of these would hide the field from a simpler search.
+    for (const fields of [
+      "r#test_caps: [.Fs]",
+      "test_caps // test_caps: []\n    : [.Fs]",
+      "test_caps: [ // \r .Fs\n    ]",
+      'batches: [Batch { name: "é😀 test_caps: []", include: [r"\\"] }], test_caps: [.Fs] // "',
+    ]) {
+      const dir = slug();
+      add(dir, fields);
+      const r = await gate(dir);
+      assert.deepEqual([r.exit, steps(r.stdout)], [1, ["FAIL permissions"]], fields + r.stdout + r.stderr);
+      assert.match(r.stdout, /slug: test_caps would let a test/, fields);
+    }
+  });
+
+  test("a toolchain that cannot judge the port is exit 2, even when doctor passes", { skip: noBlood }, async () => {
+    const pinned = slug();
+    rewrite(pinned, "port/package.blood", "    entry:", '    toolchain: "9.9.9"\n    entry:');
+    const missing = await gate(pinned, [], { BLOOD_TOOLCHAIN_AUTO: "0" });
+    assert.deepEqual([missing.exit, steps(missing.stdout)], [2, []], missing.stdout);
+    assert.match(missing.stderr, /pkg graph failed, so the port was not judged\n.*\n?.*toolchain 9\.9\.9 is not installed/);
+
     const real = spawnSync("sh", ["-c", "command -v blood"], { encoding: "utf8" }).stdout.trim();
-    for (const answer of ["echo 'unknown command' >&2; exit 2", "echo '{}'", "echo null", "echo '{\"root\":\"/\",\"members\":[{}]}'"]) {
+    const members = '{"root":"/","members":[{}]}';
+    for (const [command, answer] of [
+      ["pkg graph --json", "echo 'unknown command' >&2; exit 2"],
+      ["pkg graph --json", "echo '{}'"],
+      ["pkg graph --json", "echo null"],
+      ["pkg graph --json", `echo '${members}'`],
+      ["pkg info slug --json", "echo oops"],
+      ["pkg info slug --json", `echo '{"caps":["Stdio"]}'`],
+    ] as [string, string][]) {
       const dir = slug();
       mkdirSync(join(dir, "bin"));
-      writeFileSync(join(dir, "bin/blood"), `#!/bin/sh\nif [ "$1 $2" = "pkg graph" ]; then ${answer}; exit; fi\nexec "${real}" "$@"\n`);
+      writeFileSync(join(dir, "bin/blood"), `#!/bin/sh\nif [ "$*" = "${command}" ]; then ${answer}; exit; fi\nexec "${real}" "$@"\n`);
       chmodSync(join(dir, "bin/blood"), 0o755);
       const r = await gate(dir, [], { PATH: `${join(dir, "bin")}:${process.env.PATH}` });
-      assert.deepEqual([r.exit, steps(r.stdout)], [2, ["FAIL permissions"]], answer + r.stdout + r.stderr);
-      assert.match(r.stderr, /toolchain itself fails bloodify doctor.*\nFAIL pkg graph --json reports/);
+      assert.deepEqual([r.exit, steps(r.stdout)], [2, []], command + answer + r.stdout + r.stderr);
+      assert.match(r.stderr, /so the port was not judged/);
     }
   });
 

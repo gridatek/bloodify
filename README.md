@@ -54,9 +54,8 @@ Run `gate` in the folder where you ran `record`, because it runs the original ag
 A port could pass by running the original program, or by reading files it should not see. `gate` refuses a port that is able to, before any of its code runs:
 
 - `package.blood` must list `caps`, for example `caps: [.Env, .Stdio]`. `.Tty`, `.Clock`, `.Random` and `.Scheduler` are also fine. With these, `blood check` refuses code that reads files or starts programs. Without `caps`, Blood sets no limit.
-- C code is refused, in the port (`ffi`) or through a dependency (`allow_ffi`, `allow_callbacks`), because it ignores `caps`.
-- `test_caps` is refused, because a test that can write files could change the port.
-- `allow_ffi: false` and empty `allow_callbacks` or `test_caps` lists are fine.
+- C code is refused, in the port (`ffi`) or through a dependency (`allow_ffi`), because it ignores `caps`.
+- `test_caps` is refused, because a test that can write files could change the port. An empty list is fine.
 
 Every package in the port's workspace must follow these rules, because `blood test` runs all their tests. Blood reports `caps: []` and no `caps` alike, so a package that needs nothing must still list one, such as `.Stdio`.
 

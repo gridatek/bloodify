@@ -27,8 +27,8 @@ case "$here" in good | swapped | calls-main | no-fake | export | export-fails | 
 case "$1 $here" in
   "check good" | "check export" | "check host" | "check host-caps" | "check libc") exit 0 ;;
   check*) exit 1 ;;
-  pkg*) [ "$2" = graph ] && echo '{"root":"/","members":[{"name":"probe","dir":"."}]}' && exit 0
-    echo '{"caps":["Stdio"],"allow_ffi":true}'; exit 0 ;;
+  pkg*) [ "$2" = graph ] && echo '{"root":"/","members":[{"name":"c","dir":"c"},{"name":"probe","dir":"."}]}' && exit 0
+    echo '{"caps":["Stdio"],"allow_ffi":true,"ffi_deps":["c"]}'; exit 0 ;;
   "test swapped") exit 2 ;;
   test*) [ "$2" = -k ] && exit 2; echo '{"ok":true,"passed":1,"exit_code":0}'; exit 0 ;;
 esac
@@ -90,7 +90,7 @@ test("a toolchain that behaves differently fails the checks it breaks", (t) => {
     ["skip", "test exits 2 when the code does not compile"],
     ["fail", "test --json prints a report"],
     ["fail", "pkg graph --json reports root and members"],
-    ["fail", "pkg info --json reports caps and ffi"],
+    ["fail", "pkg info --json reports caps, ffi and ffi_deps"],
     ["fail", "a trap exits 101"],
     ["fail", "an uncaught failure exits 1"],
     ["fail", "an export with `fails` is rejected"],
@@ -112,6 +112,18 @@ test("a toolchain that refuses Host and Libc skips the checks that depend on the
     ["fail", "Libc with `ffi` compiles"],
     ["skip", "Libc without `ffi` is rejected"],
   ]);
+});
+
+test("a report without the expected fields is not called invalid JSON", (t) => {
+  for (const [report, detail] of [["{}", "unexpected report\n{}"], ["null", "unexpected report\nnull"], ["{", "not JSON\n{"]]) {
+    const script = `case "$*" in *--json) echo '${report}'; exit 0 ;; esac\n${answers("")}`;
+    const failed = notOk(doctor(fakeBlood(t, script)));
+    assert.deepEqual(failed.map((c) => [c.name, c.detail]), [
+      ["test --json prints a report", detail],
+      ["pkg graph --json reports root and members", detail],
+      ["pkg info --json reports caps, ffi and ffi_deps", detail],
+    ]);
+  }
 });
 
 test("the installed toolchain passes", { skip: noBlood }, () => {

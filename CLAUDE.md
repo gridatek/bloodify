@@ -50,8 +50,8 @@ Exit codes: 0 pass, 1 mismatch or a port that fails a `gate` step, 2 usage error
 - `gate` output must say that file and network side effects are not checked.
 - Keep held-out files out of the porting agent's workspace. What the agent can read, it can hard-code.
 - The permissions step refuses a port that could run the original program or read files, before any port code runs. Every package
-  in the port's workspace must list `caps` from `.Env .Stdio .Tty .Clock .Random .Scheduler`, without `ffi`, `allow_ffi`, `allow_callbacks` or `test_caps`.
-  `allow_ffi: false` and empty lists are fine.
+  in the port's workspace must list `caps` from `.Env .Stdio .Tty .Clock .Random .Scheduler`, without `ffi`,
+  a dependency with `allow_ffi: true`, or a `test_caps` that is not empty.
 - `--allow Fs|Net|Process|Db|Ffi` lifts one of those limits and prints a warning. Only whoever runs `gate` can grant it, because the porting
   agent writes `package.blood`. `gate` cannot tell how the port uses it, so review that port.
 
@@ -86,8 +86,10 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
   matches and also when a test cannot be built (compile error, no Clang), so exit 2 does not mean "no tests".
 - `blood test --json` prints a one-object report (`ok`, `exit_code`, `passed`, `failed`, `refused`, ...) on stdout.
   Its shape is undocumented, so gate on exit codes and use the report only for detail.
-- `blood pkg graph --json` reports `root` and the workspace `members`. `blood pkg info NAME --json` reports `caps` and `allow_ffi` (the package's own `ffi`),
-  but not `test_caps`, and it prints `caps: []` and omitted `caps` alike. `gate` searches the manifests for what it leaves out.
+- `blood pkg graph --json` reports `root` and the workspace `members`. `blood pkg info NAME --json` reports `caps`, `allow_ffi` (the package's own `ffi`)
+  and `ffi_deps` (dependencies with `allow_ffi: true`, left out when there are none). It prints `caps: []` and omitted `caps` alike, and leaves out `test_caps`.
+- Blood refuses a repeated field and says where it is, so `gate` adds a second `test_caps` to a copy of each manifest to find the first. `gate` checks this itself.
+- Blood exits 1 when a package is wrong, and 2 when its pinned `toolchain` is not installed. `gate` exits 2 for the latter.
 - Omitted `caps` means no limit. `blood test` runs the tests of every workspace member, each under its own `caps`.
 - Exported FFI functions cannot use `fails`.
 - `provide { std.sys.Host }` in `main` grants files, programs and the other `std.sys` host services without showing in `needs`.
