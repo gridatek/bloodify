@@ -1,0 +1,79 @@
+# Bloodify
+
+CLI that ports existing programs to the [Blood language](https://blood-lang.org) piece by piece.
+It records what the original does, replays the same inputs against the port, and gates on the differences.
+
+## Working rules
+
+- Keep the MVP minimal. Push back on over-engineering.
+- Propose changes to the CLI or trace schema before writing large amounts of code.
+- Every module gets tests.
+- Blood is pre-alpha. Verify flags, stdlib and syntax against the installed toolchain, and say what you assumed.
+- Local-first, no telemetry.
+
+## Stack
+
+- TypeScript run directly by Node (22.18+), no build step, no runtime dependencies.
+- Erasable TypeScript syntax only: no enums, namespaces or parameter properties.
+- Tests: `node --test`.
+
+## Layout
+
+```
+src/             cli.ts doctor.ts trace.ts run.ts record.ts replay.ts gate.ts
+test/
+examples/slug/   slug.mjs in.jsonl held.jsonl port/
+```
+
+`run.ts` spawns one case and captures its result. Diffing lives in `replay.ts`.
+
+## CLI
+
+```
+bloodify doctor
+bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
+bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
+bloodify gate   trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr]
+```
+
+Exit codes: 0 pass, 1 mismatch, 2 usage or toolchain error.
+
+- `record` runs every case twice and rejects unstable output. It saves only the env vars named by `--env`.
+- `replay` compares exit code, stdout and stderr exactly.
+- `gate` runs `blood check`, `blood test`, a fresh build and the replay, then runs the original and the port on the held-out inputs.
+- `gate` output must say that file and network side effects are not checked.
+
+## Trace schema (JSONL)
+
+Input file, one case per line:
+
+```jsonl
+{"args":["--lower"],"stdin":"Hello World"}
+```
+
+Trace file, a header and then one case per line:
+
+```jsonl
+{"type":"header","v":1,"kind":"cli","cmd":["node","slug.mjs"],"env":{"TZ":"UTC"},"timeout_ms":10000}
+{"type":"case","id":"c1","args":["--lower"],"stdin":"Hello World","out":{"exit":0,"stdout":"hello-world\n","stderr":""}}
+```
+
+Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
+
+## Blood facts (from the 0.0.30 docs, not yet verified here)
+
+- Signature order: `fn f(x: T) -> U needs { S } fails { E }`. Tests supply fakes with `provide { ... }`.
+- Built programs exit 101 on a trap and 1 on an uncaught failure. Always fail a port that exits 101,
+  and compare stderr by default so a crash cannot pass as an expected exit 1.
+- `blood check`, `test` and `build` exit 2 outside a package. `blood test` exits 2 when nothing matches.
+- No JSON output is documented for `blood test`, so rely on exit codes.
+- Exported FFI functions cannot use `fails`.
+
+## Milestones
+
+1. `doctor` and the CLI skeleton.
+2. `record`, `replay` and a basic `gate`, for command-line programs.
+3. Blood effect-harness template: a `test` block that swaps real effects for in-memory fakes.
+4. Analyzer that ranks what to port first, and an agent skill that drives the loop.
+
+Out of scope for now: HTTP recording, desktop GUI, function-level recording.
