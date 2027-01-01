@@ -39,3 +39,4 @@
 {"args":["--lax","fixtures/app.env","fixtures/app.example"],"stdin":""}
 {"args":["--","fixtures/app.env","fixtures/app.example"],"stdin":""}
 {"args":["-","fixtures/app.example"],"stdin":""}
+{"args":["--strict","fixtures/backtick-lines.env","fixtures/app.example"],"stdin":""}
