@@ -66,3 +66,4 @@ If the original really needs more, whoever runs `gate` allows it with `--allow F
 ## Tests
 
 Run them with `node --test`. Tests that need Blood are skipped when it is not installed.
+`cli.test.ts`, `gate.test.ts` and `slug.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set.

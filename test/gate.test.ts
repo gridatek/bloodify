@@ -2,12 +2,15 @@ import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { decode, parseTrace } from "../src/trace.ts";
 import type { Stream } from "../src/trace.ts";
 
-const CLI = join(import.meta.dirname, "../src/cli.ts");
+// The program under test: BLOODIFY_BIN when it is set, the Node version otherwise.
+const [BIN, ...ENTRY]: [string, ...string[]] = process.env.BLOODIFY_BIN
+  ? [resolve(process.env.BLOODIFY_BIN)]
+  : [process.execPath, join(import.meta.dirname, "../src/cli.ts")];
 const NOTE = "note: file and network side effects are not checked\n";
 const TRIVIAL_TEST = 'namespace slug\n\ntest "proves nothing" { assert true }\n';
 const noBlood = spawnSync("blood", ["--version"]).error ? "blood is not installed" : false;
@@ -19,7 +22,7 @@ type Result = { exit: number; stdout: string; stderr: string };
 function bloodify(cwd: string, args: string[], env = {}): Promise<Result> {
   const options = { cwd, env: { ...process.env, XDG_CACHE_HOME: join(tmp, "cache"), ...env } };
   return new Promise((resolve) => {
-    execFile(process.execPath, [CLI, ...args], options, (err, stdout, stderr) => {
+    execFile(BIN, [...ENTRY, ...args], options, (err, stdout, stderr) => {
       resolve({ exit: err ? Number(err.code) : 0, stdout, stderr });
     });
   });
