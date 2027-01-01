@@ -1,4 +1,4 @@
-import { diff } from "./replay.ts";
+import { diff, TRAP_EXIT } from "./replay.ts";
 import { run } from "./run.ts";
 import type { Case, Header, Input, Trace } from "./trace.ts";
 
@@ -20,6 +20,7 @@ export function record(inputs: Input[], options: Pick<Header, "cmd" | "env" | "t
     else {
       const unstable = diff(a, b).map((d) => d.field);
       if (unstable.length > 0) rejected.push(`${id}: unstable ${unstable.join(", ")}`);
+      else if (a.exit === TRAP_EXIT) rejected.push(`${id}: exits ${TRAP_EXIT}, which replay always fails as a Blood trap`);
       else cases.push({ type: "case", id, args, stdin, out: a });
     }
   }

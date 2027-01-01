@@ -10,7 +10,7 @@ Early development: `doctor`, `record` and `replay` work, `gate` is not built yet
 
 ## Try it
 
-Needs Node 22.18+ and Blood. [`examples/slug`](examples/slug) holds a small Node program and its Blood port.
+Needs Node 22.18+ and Blood. Linux and macOS only for now, and macOS is untested. [`examples/slug`](examples/slug) holds a small Node program and its Blood port.
 
 ```sh
 node src/cli.ts doctor

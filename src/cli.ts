@@ -36,7 +36,7 @@ function runDoctor(argv: string[]): number {
   parseArgs({ args: argv, options: {} });
   const checks = doctor();
   console.log(formatChecks(checks));
-  return checks.every((c) => c.ok) ? 0 : 2;
+  return checks.every((c) => c.status === "ok") ? 0 : 2;
 }
 
 function runRecord(argv: string[]): number {

@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash # sets pipefail, which the test step needs
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install Blood
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.30
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: node src/cli.ts doctor
+      - name: Test, with nothing skipped
+        run: |
+          node --test --test-reporter=tap | tee test.tap
+          grep -qx '# skipped 0' test.tap

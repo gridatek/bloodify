@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { decode, encode, UsageError } from "./trace.ts";
-import type { Input, Output } from "./trace.ts";
+import type { Input, Output, Stream } from "./trace.ts";
 
-/** The program never exited by itself, so there is no output to compare. */
-export type Fault = { fault: string };
+/** The program never exited by itself. The streams hold what it printed until then. */
+export type Fault = { fault: string; stdout: Stream; stderr: Stream };
 export type RunOptions = { timeout_ms: number; env?: Record<string, string>; cwd?: string };
 
 /** Run `cmd` on one case. `env` is laid over the current environment. */
@@ -18,11 +18,12 @@ export function run(cmd: string[], input: Input, options: RunOptions): Output | 
     maxBuffer: Infinity,
   });
   const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
-  if (code === "ETIMEDOUT") return { fault: `timed out after ${options.timeout_ms} ms` };
   // EPIPE only means that the program exited without reading all of stdin.
-  if (result.error && code !== "EPIPE") {
+  if (result.error && code !== "ETIMEDOUT" && code !== "EPIPE") {
     throw new UsageError(`cannot run ${file}: ${code ?? result.error.message}`);
   }
-  if (result.status === null) return { fault: `killed by ${result.signal}` };
-  return { exit: result.status, stdout: encode(result.stdout), stderr: encode(result.stderr) };
+  const streams = { stdout: encode(result.stdout), stderr: encode(result.stderr) };
+  if (code === "ETIMEDOUT") return { fault: `timed out after ${options.timeout_ms} ms`, ...streams };
+  if (result.status === null) return { fault: `killed by ${result.signal}`, ...streams };
+  return { exit: result.status, ...streams };
 }

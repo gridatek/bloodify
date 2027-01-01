@@ -3,7 +3,7 @@ import { decode } from "./trace.ts";
 import type { Output, Stream, Trace } from "./trace.ts";
 
 /** Blood programs exit 101 on a trap, which is always a bug in the port. */
-const TRAP_EXIT = 101;
+export const TRAP_EXIT = 101;
 
 export type Diff =
   | { field: "exit"; expected: number; actual: number }

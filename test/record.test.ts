@@ -33,3 +33,9 @@ test("a case that never exits is rejected", () => {
   const { rejected } = record([input()], options("setInterval(() => {}, 1000)", 200));
   assert.deepEqual(rejected, ["c1: timed out after 200 ms"]);
 });
+
+test("a case that exits 101 is rejected, since replay would always fail it", () => {
+  const { trace, rejected } = record([input("0"), input("101")], options("process.exitCode = Number(process.argv[1])"));
+  assert.deepEqual(rejected, ["c2: exits 101, which replay always fails as a Blood trap"]);
+  assert.deepEqual(trace.cases.map((c) => c.id), ["c1"]);
+});

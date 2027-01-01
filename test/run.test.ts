@@ -44,12 +44,22 @@ test("cwd sets the working directory", () => {
 });
 
 test("timeouts and signals are faults, not outputs", () => {
-  assert.deepEqual(run(["sleep", "30"], empty, { timeout_ms: 100 }), { fault: "timed out after 100 ms" });
-  // The shell exits at once, but its child still holds stdout open.
-  assert.deepEqual(run(["sh", "-c", "sleep 3 & echo hi"], empty, { timeout_ms: 100 }), {
+  assert.deepEqual(run(["sleep", "30"], empty, { timeout_ms: 100 }), {
     fault: "timed out after 100 ms",
+    stdout: "",
+    stderr: "",
   });
-  assert.deepEqual(run(["sh", "-c", "kill -TERM $$"], empty, { timeout_ms }), { fault: "killed by SIGTERM" });
+  // The shell exits at once, but its child still holds stdout open.
+  assert.deepEqual(run(["sh", "-c", "sleep 3 & echo hi"], empty, { timeout_ms: 1000 }), {
+    fault: "timed out after 1000 ms",
+    stdout: "hi\n",
+    stderr: "",
+  });
+  assert.deepEqual(run(["sh", "-c", "echo bye >&2; kill -TERM $$"], empty, { timeout_ms }), {
+    fault: "killed by SIGTERM",
+    stdout: "",
+    stderr: "bye\n",
+  });
 });
 
 test("a command that cannot start is a usage error", () => {
