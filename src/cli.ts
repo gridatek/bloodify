@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { doctor, formatChecks } from "./doctor.ts";
 import { gate } from "./gate.ts";
+import { ALLOWABLE } from "./permissions.ts";
 import { record } from "./record.ts";
 import { formatResults, replay, summarize } from "./replay.ts";
 import { formatTrace, parseInputs, parseTrace, UsageError } from "./trace.ts";
@@ -12,7 +13,7 @@ const USAGE = `usage:
   bloodify doctor
   bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
   bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
-  bloodify gate trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr]
+  bloodify gate trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
 
 exit codes: 0 pass, 1 mismatch or failed gate step, 2 usage error, broken toolchain or unusable original`;
 
@@ -96,12 +97,19 @@ function runGate(argv: string[]): number {
     const { values, positionals } = parseArgs({
       args: argv,
       allowPositionals: true,
-      options: { port: { type: "string" }, "held-out": { type: "string" }, ignore: { type: "string" } },
+      options: {
+        port: { type: "string" },
+        "held-out": { type: "string" },
+        ignore: { type: "string" },
+        allow: { type: "string", multiple: true, default: [] },
+      },
     });
     const { port, "held-out": heldOut } = values;
     if (port === undefined || heldOut === undefined) throw new UsageError("gate needs --port and --held-out");
     const ignoreStderr = ignoresStderr(values.ignore);
-    const passed = gate({ trace: readTrace(positionals), port, heldOut, ignoreStderr, print: console.log });
+    const { allow } = values;
+    if (!allow.every((cap) => ALLOWABLE.includes(cap))) throw new UsageError(`--allow takes one of ${ALLOWABLE.join(", ")}`);
+    const passed = gate({ trace: readTrace(positionals), port, heldOut, ignoreStderr, allow, print: console.log });
     console.log(passed ? "gate passed" : "gate failed");
     return passed ? 0 : 1;
   } finally {

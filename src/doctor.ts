@@ -141,7 +141,19 @@ function probe(blood: string, timeout_ms: number, root: string): Check[] {
   exits("a helper that calls `main` is rejected", callsMain, [blood, "check"], 1, compiles);
   exits("test exits 2 when nothing matches", good, [blood, "test", "-k", "no such test"], 2, compiles);
   exits("test exits 2 when the code does not compile", swapped, [blood, "test"], 2, rejected);
-  checks.push(jsonReport(exec(good, [blood, "test", "--json"])));
+  const report = (name: string, cwd: string, args: string[], expected: (report: any) => boolean): void => {
+    checks.push(jsonReport(name, exec(cwd, [blood, ...args, "--json"]), expected));
+  };
+  report("test --json prints a report", good, ["test"], (r) => r.ok === true && r.passed === 1 && r.exit_code === 0);
+  const limited = pkg("limited", PROBE, `, caps: [.Stdio]${ffi}, deps: [Dep { name: "c", allow_ffi: true }]`);
+  writeFileSync(join(limited, "workspace.blood"), 'Workspace { members: [".", "c"] }\n');
+  mkdirSync(join(limited, "c"));
+  writeFileSync(join(limited, "c", "package.blood"), `Package { name: "c"${ffi} }\n`);
+  report("pkg graph --json reports root and members", limited, ["pkg", "graph"], ({ root, members }) =>
+    typeof root === "string" && members.length === 2 &&
+    members.some((m: any) => m.name === "probe" && m.dir === ".") && members.some((m: any) => m.name === "c" && m.dir === "c"));
+  report("pkg info --json reports caps, ffi and ffi_deps", limited, ["pkg", "info", "probe"], (r) =>
+    r.caps.join() === "Stdio" && r.allow_ffi === true && r.ffi_deps.join() === "c");
 
   const trap = exits("trap program builds", good, [blood, "build", "probe.trap.main", "-o", "trap"], 0);
   exits("a trap exits 101", good, [join(good, "trap")], 101, trap);
@@ -173,17 +185,23 @@ export function problem(got: Output | Fault, want: number): string {
   return `${what}\n${text(got)}`.trim();
 }
 
-function jsonReport(got: Output | Fault): Check {
-  const name = "test --json prints a report";
+/** Blood documents none of these reports, so check the fields that bloodify reads. */
+function jsonReport(name: string, got: Output | Fault, expected: (report: any) => boolean): Check {
   const detail = problem(got, 0);
   if (detail) return { name, status: "fail", detail };
+  let report: unknown;
   try {
-    const report = JSON.parse(decode(got.stdout).toString());
-    if (report.ok === true && report.passed === 1 && report.exit_code === 0) return { name, status: "ok", detail: "" };
-    return { name, status: "fail", detail: `unexpected report\n${text(got)}` };
+    report = JSON.parse(decode(got.stdout).toString());
   } catch {
     return { name, status: "fail", detail: `not JSON\n${text(got)}` };
   }
+  let matches = false;
+  try {
+    matches = expected(report);
+  } catch {
+    // A field that `expected` reads is missing.
+  }
+  return matches ? { name, status: "ok", detail: "" } : { name, status: "fail", detail: `unexpected report\n${text(got)}` };
 }
 
 const text = (o: Output | Fault): string =>
