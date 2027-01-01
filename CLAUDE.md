@@ -147,4 +147,4 @@ For a call that JSON cannot hold, it writes this line, and every command that re
 3. Blood effect-harness template: a `test` block that swaps real effects for in-memory fakes.
 4. `check` and an agent skill, then the rest of section 2 of `docs/roadmap.md`, in its order.
 
-Out of scope for now: HTTP recording, desktop GUI, function-level recording.
+Out of scope for now: HTTP recording, desktop GUI, single functions in languages other than JavaScript and TypeScript.
