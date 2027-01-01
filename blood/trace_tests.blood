@@ -34,10 +34,19 @@ test "inputs are parsed and blank lines skipped" {
     assert last.stdin == [255u8]
 }
 
+test "stdin is optional in an input and required in a trace" {
+    let inputs = parse_inputs("{\"args\":[\"-x\"]}", "in")?
+    assert stringify(inputs[0].stdin) == "\"\""
+    let changed = CASE.replace("\"stdin\":\"Hi\",", "")
+    assert changed != CASE
+    assert trace_error("$HEADER\n$changed") == "t:2: expected a trace case"
+}
+
 test "bad inputs name the file and line" {
     let good = "{\"args\":[],\"stdin\":\"\"}\n"
     for (line, message) in [
-        ("{", "in:2: not valid JSON"), ("null", EXPECTED), ("{\"args\":[]}", EXPECTED), ("{\"args\":[1],\"stdin\":\"\"}", EXPECTED),
+        ("{", "in:2: not valid JSON"), ("null", EXPECTED), ("{}", EXPECTED), ("{\"stdin\":\"\"}", EXPECTED),
+        ("{\"args\":[],\"stdin\":null}", EXPECTED), ("{\"args\":[1],\"stdin\":\"\"}", EXPECTED),
         ("{\"args\":[],\"stdin\":{\"b64\":\"%%\"}}", EXPECTED), ("{\"args\":[],\"stdin\":{\"b64\":\"YQ\"}}", EXPECTED),
         ("{\"args\":[],\"stdin\":\"\",\"env\":{}}", "in:2: unknown key \"env\""),
     ] {

@@ -33,10 +33,11 @@ pub fn Given.to_input(given: Given) -> Input {
     Input { args: strings(given.args) ?? [], stdin: decode(given.stdin) }
 }
 
+/// An input without `stdin` gets an empty one. A trace always has it.
 pub fn parse_inputs(content: str, file: str) -> Vec<Given> fails { UsageError } {
     let out: Vec<Given> = []
     for line in parse_lines(content, file)? {
-        let .Some(given) = given_of(line.value) else {
+        let .Some(given) = given_of(line.value, true) else {
             fail UsageError { message: "${line.at}: expected {\"args\":[...],\"stdin\":...}" }
         }
         // A dropped key would look recorded when it never was.
@@ -172,10 +173,10 @@ fn stream_of(from_object: Json, name: str) -> Option<Json> {
     if is_stream(value) { .Some(value.to_owned()) } else { .None }
 }
 
-fn given_of(value: Json) -> Option<Given> {
+fn given_of(value: Json, stdin_optional: bool) -> Option<Given> {
     let .Some(args) = value.get("args") else { return .None }
     let _ = strings(args)?
-    let stdin = stream_of(value, "stdin")?
+    let stdin = if stdin_optional && value.get("stdin").is_none() { text("") } else { stream_of(value, "stdin")? }
     .Some(Given { args: args.to_owned(), stdin })
 }
 
@@ -203,7 +204,7 @@ fn case_of(value: Json) -> Option<Case> {
     if !exit.is_finite() || exit != exit.floor() { return .None }
     let stdout = stream_of(out, "stdout")?
     let stderr = stream_of(out, "stderr")?
-    let given = given_of(value)?
+    let given = given_of(value, false)?
     .Some(Case { id: id.clone(), given, out: Output { exit, stdout, stderr } })
 }
 
