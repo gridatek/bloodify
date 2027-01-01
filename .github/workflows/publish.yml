@@ -1,0 +1,50 @@
+name: Publish to npm
+
+# Uploads the package to npm, where a maintainer approves it with two-factor authentication before it goes live.
+# npm is ending direct publishing with a token. Runs on each GitHub release, or by hand for an existing tag.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag to publish, such as v0.1.0
+        required: true
+
+permissions:
+  contents: read
+
+concurrency: publish
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: node
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # its npm has `npm stage`
+          check-latest: true
+          registry-url: https://registry.npmjs.org
+      - name: Check that the tag matches the package version
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          if [ "$TAG" != "v$version" ]; then echo "Tag $TAG does not match version $version"; exit 1; fi
+      # Builds without the token.
+      - run: npm pack --pack-destination "$RUNNER_TEMP"
+      - name: Upload for approval
+        run: |
+          npm stage publish "$RUNNER_TEMP"/bloodify-*.tgz --ignore-scripts
+          echo "Approve it on npmjs.com, or with: npm stage list bloodify, then npm stage approve <stage-id>" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
