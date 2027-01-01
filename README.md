@@ -24,6 +24,21 @@ node ../../src/cli.ts gate trace.jsonl --port port --held-out held.jsonl
 
 None of these commands check file or network side effects.
 
+## Start a port
+
+[`templates/port`](templates/port) is a small Blood program to copy and replace. Its tests run the whole program in memory, so they touch no real files, clock, arguments or streams.
+
+```sh
+cp -r templates/port my-port
+cd my-port && blood test
+```
+
+- Put your program in `run` in `main.blood`. `main` only calls it.
+- In a test, `run_case(args, stdin)` takes a trace case's inputs and returns its `exit`, `stdout` and `stderr`.
+- Inside `provide { Fakes }`, set up files with `std.sys.Fs.write`, variables with `std.sys.Env.Test.set` and the time with `std.sys.Clock.Test.advance`. Afterwards, read the files back to check them, because `gate` does not.
+- If the port needs another service, such as `std.sys.Random`, add its fake to `Fakes`. Blood refuses a test that reaches a service without one.
+- Keep `caps` in `package.blood` down to what the port uses.
+
 ## Held-out inputs
 
 `gate` runs `blood check`, `blood test`, a fresh build and the replay, then compares the port with the original on inputs that are not in the trace. That catches a port that hard-codes the recorded outputs.

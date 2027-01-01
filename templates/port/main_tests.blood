@@ -1,0 +1,40 @@
+namespace port
+
+/// In-memory stand-ins for what `run` needs. Each `provide { Fakes }` starts them empty, with the clock at 0.
+layer Fakes = { std.sys.Clock.Test, std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture }
+
+/// What a run did, named like `out` in a trace case.
+struct Out { exit: u8, stdout: str, stderr: str }
+
+/// Run the port on a trace case's `args` and `stdin`. Call it once per `provide`, because the fakes keep their state.
+fn run_case(args: Vec<str>, stdin: str) -> Out
+    needs {
+        std.sys.Clock, std.sys.Env, std.sys.Env.TestControl, std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl
+    }
+    fails { std.sys.IoError, std.Malformed } {
+    for arg in args { std.sys.Env.Test.push_arg(arg) }
+    std.sys.Stdio.Capture.feed_text(stdin)
+    let exit = run()?
+    Out { exit, stdout: std.sys.Stdio.Capture.stdout_text()?, stderr: std.sys.Stdio.Capture.stderr_text()? }
+}
+
+test "appends stdin and the time to the file" {
+    provide { Fakes } {
+        std.sys.Fs.write("/log", b"old\n")?
+        std.sys.Clock.Test.advance(std.time.seconds(5))
+        let out = run_case(["/log"], "hi")?
+        assert out.exit == 0
+        assert out.stdout == "saved /log\n"
+        assert out.stderr == ""
+        assert std.sys.Fs.read_text("/log")? == "old\n5 hi\n"
+    }
+}
+
+test "a missing argument is a usage error" {
+    provide { Fakes } {
+        let out = run_case([], "hi")?
+        assert out.exit == 2
+        assert out.stdout == ""
+        assert out.stderr == "usage: port FILE\n"
+    }
+}

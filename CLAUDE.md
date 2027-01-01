@@ -23,6 +23,7 @@ It records what the original does, replays the same inputs against the port, and
 src/             cli.ts doctor.ts trace.ts run.ts record.ts replay.ts gate.ts
 test/
 examples/slug/   slug.mjs in.jsonl held.jsonl port/
+templates/port/  starter port to copy, whose tests run on in-memory fakes
 ```
 
 `run.ts` spawns one case and captures its result. Diffing lives in `replay.ts`.
@@ -73,6 +74,9 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 `bloodify doctor` checks these against the installed toolchain. Change both together.
 
 - Signature order: `fn f(x: T) -> U needs { S } fails { E }`. Tests supply fakes with `provide { ... }`.
+- The standard library has the fakes: `std.sys.Stdio.Capture`, `std.sys.Env.Test`, `std.sys.Clock.Test` and `std.sys.MemFs`.
+  Each `provide` starts them empty (`test/template.test.ts` runs them). A test that reaches a service without a fake does not compile.
+- Only a `test` block itself may call `main`, not a helper, so `templates/port` keeps the program in `run`.
 - Built programs exit 101 on a trap and 1 on an uncaught failure. Always fail a port that exits 101,
   and compare stderr by default so a crash cannot pass as an expected exit 1.
 - `blood check`, `test` and `build` exit 2 outside a package. `blood test` exits 2 when nothing
