@@ -20,14 +20,14 @@ The main version is written in Blood. It needs Blood 0.0.30, Clang 16 or newer, 
 curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.30
 export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 
-git clone --branch v0.1.0 https://github.com/gridatek/bloodify
+git clone --branch v0.2.0 https://github.com/gridatek/bloodify
 mkdir -p ~/.local/bin
 (cd bloodify/blood && blood build -o ~/.local/bin/bloodify)
 
 bloodify doctor
 ```
 
-Add the `export` line to your shell profile to keep it. To update, run `git fetch --tags` in `bloodify`, check out the new version's tag and build again.
+Add the `export` line to your shell profile to keep it. To update, run `git fetch --tags` in `bloodify`, check out the new version's tag and build again. If you installed the [skill](#let-an-agent-port-it), copy it again too.
 
 ### From npm
 
@@ -35,7 +35,7 @@ Add the `export` line to your shell profile to keep it. To update, run `git fetc
 npm install -g bloodify
 ```
 
-The same commands for Node 22.18 or newer, for anyone who prefers npm or when a new Blood release breaks the main version. `doctor`, `check` and `gate` need Blood 0.0.30 and Clang 16 or newer in this version too. The examples and the starter port are not in the package, so clone the repository for those.
+The same commands for Node 22.18 or newer, for anyone who prefers npm or when a new Blood release breaks the main version. `doctor`, `check` and `gate` need Blood 0.0.30 and Clang 16 or newer in this version too. The examples and the starter port are not in the package, so clone the repository for those, with the same `--branch v0.2.0` as above.
 
 To run it from a clone, use `node node/src/cli.ts` in place of `bloodify`.
 
@@ -67,8 +67,6 @@ bloodify check trace.jsonl --port port
 
 It takes the same `--ignore stderr` and `--allow`, and has the same exit codes. A port that hard-codes the recorded outputs passes `check`, so run [`gate`](#held-out-inputs) before you trust a port.
 
-`check` is not in release 0.1.0. Until the next release, leave out `--branch v0.1.0` when you clone, and build from `main`.
-
 ## Try more inputs
 
 `fuzz` makes new inputs by changing the recorded ones, and runs the original and the port on each:
@@ -94,7 +92,7 @@ It lists the inputs where the two differ. It first tries to shorten ten of them,
 - **A port that hangs makes it slow**, because each such input takes the whole timeout, 10 seconds by default. To make it faster, `record` again with a smaller `--timeout`, in milliseconds, that the original still meets.
 - **Some inputs are skipped:** the ones where the original is unstable, times out or exits 101. When most are, it exits 2 instead of passing.
 
-A run where nothing differs says how many inputs matched, not that the port is correct. Run it in the folder where you ran `record`. Like `check`, `fuzz` is not in release 0.1.0.
+A run where nothing differs says how many inputs matched, not that the port is correct. Run it in the folder where you ran `record`.
 
 ## Choose what to port
 
@@ -104,7 +102,7 @@ A run where nothing differs says how many inputs matched, not that the port is c
 
 [`skills/bloodify`](skills/bloodify/SKILL.md) is a skill that takes a coding agent through a port, from choosing what to port until `check` passes. Then it hands over to you, because only you should have the held-out inputs for `gate`.
 
-To install it for Claude Code, copy the folder from a clone of `main`, for all your projects:
+To install it for Claude Code, copy the folder from your clone, for all your projects:
 
 ```sh
 mkdir -p ~/.claude/skills
@@ -117,7 +115,7 @@ Keep your held-out inputs out of the folders where the agent works.
 
 ## Port one function of a Node app
 
-[Port one function of a Node app](docs/porting-a-function.md) replaces a single JavaScript or TypeScript function with Blood, and the app calls it as before. Do it for Blood's checks, not for speed. [`examples/vary`](examples/vary) is a web server with such a function. Like `check`, this is not in release 0.1.0.
+[Port one function of a Node app](docs/porting-a-function.md) replaces a single JavaScript or TypeScript function with Blood, and the app calls it as before. Do it for Blood's checks, not for speed. [`examples/vary`](examples/vary) is a web server with such a function.
 
 ## Known limits
 

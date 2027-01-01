@@ -136,7 +136,8 @@ For a call that JSON cannot hold, it writes this line, and every command that re
 
 ## Release
 
-1. Set the version in `blood/package.blood` and `node/package.json`, the tag in both READMEs, and add it to `CHANGELOG.md`. Merge.
+1. Set the version in `blood/package.blood` and `node/package.json`, and add it to `CHANGELOG.md`. Set the tag wherever `git grep -F vX.Y.Z` finds the last one,
+   except in older changelog entries: both READMEs, the skill, `docs/porting-a-function.md`, `templates/function/bloodify.mjs` and `publish.yml`. Merge.
 2. Tag that commit `vX.Y.Z` and create the GitHub release. `publish.yml` then uploads the npm package with the `NPM_TOKEN` secret, a stage-only token.
 3. Approve it with two-factor authentication: `npm stage list bloodify`, then `npm stage approve <stage-id>`. Only then is it live.
 
