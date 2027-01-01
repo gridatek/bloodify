@@ -1,0 +1,152 @@
+namespace semsort
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    run()?
+}
+
+fn usage() -> str { "usage: semsort [--reverse] [--max] [--no-pre]" }
+
+/// A valid version. Its numbers stay text, because the original compares them at any size.
+struct Version { text: str, core: Vec<str>, pre: Vec<str> }
+
+/// The whole program. It is apart from `main` because a test helper may not call `main`.
+pub fn run() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.contains("--help") {
+        std.sys.Stdio.write_out("${usage()}\n")?
+        return 0
+    }
+    for arg in args {
+        if arg != "--reverse" && arg != "--max" && arg != "--no-pre" {
+            std.sys.Stdio.eprintln("semsort: unknown option $arg\n${usage()}")
+            return 2
+        }
+    }
+
+    let input = std.text.from_utf8_lossy(std.sys.Stdio.read_all_bytes(std.u64.MAX)?)
+    let versions: Vec<Version> = []
+    let bad = false
+    let number: u64 = 0
+    // The original splits on \r?\n, but `trim` removes that \r too.
+    for line in input.split("\n") {
+        number = number + 1
+        let text = trim(line)
+        if text.is_empty() { continue }
+        if parse(text) is .Some(version) {
+            versions.push(version)
+        } else {
+            std.sys.Stdio.eprintln("semsort: line $number: not a version: $text")
+            bad = true
+        }
+    }
+
+    if args.contains("--no-pre") { versions.retain({ v => v.pre.is_empty() }) }
+    versions.sort_by({ (a: Version, b: Version) -> std.Ordering => compare(a, b) })
+    if args.contains("--reverse") { versions.reverse() }
+    // With --reverse, --max gives the lowest version.
+    let first: u64 = if args.contains("--max") && versions.len() > 0 { versions.len() - 1 } else { 0 }
+    let out = std.bytes.Bytes.new()
+    for i in first..versions.len() {
+        out.push_str(versions[i].text)
+        out.push_byte('\n')
+    }
+    std.sys.Stdio.write_out(out)?
+    if bad { 1 } else { 0 }
+}
+
+/// JavaScript's `trim`, which also removes Unicode spaces and U+FEFF. `std.text.trim` removes only ASCII ones.
+fn trim(s: str) -> str {
+    let start = s.len()
+    let end: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let char = std.text.decode_char(s, at)
+        let next = at + char.len
+        if !is_space(char.c) {
+            if end == 0 { start = at }
+            end = next
+        }
+        at = next
+    }
+    if end == 0 { return "" }
+    s[start..end].clone()
+}
+
+fn is_space(c: u32) -> bool {
+    (c >= 0x09 && c <= 0x0d) || c == 0x20 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a)
+        || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff
+}
+
+/// Reads `[v]N.N.N[-PRE][+BUILD]`, or gives `.None` when `text` is not a version.
+fn parse(text: str) -> Option<Version> {
+    let start: u64 = if text.starts_with("v") { 1 } else { 0 }
+    let plus = text.find("+") ?? text.len()
+    if plus < text.len() {
+        for id in text[plus + 1..text.len()].clone().split(".") {
+            if !is_id(id) { return .None }
+        }
+    }
+    let rest = text[start..plus].clone()
+    let dash = rest.find("-") ?? rest.len()
+    let core = rest[0..dash].clone().split(".")
+    if core.len() != 3 { return .None }
+    for n in core {
+        if !is_digits(n) || has_leading_zero(n) { return .None }
+    }
+    let pre: Vec<str> = []
+    if dash < rest.len() {
+        pre = rest[dash + 1..rest.len()].clone().split(".")
+        for id in pre {
+            if !is_id(id) || (is_digits(id) && has_leading_zero(id)) { return .None }
+        }
+    }
+    .Some(Version { text: text.clone(), core, pre })
+}
+
+fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+fn is_digits(s: str) -> bool {
+    for i in 0..s.len() {
+        if !is_digit(s.byte(i)) { return false }
+    }
+    !s.is_empty()
+}
+
+fn has_leading_zero(s: str) -> bool { s.len() > 1 && s.starts_with("0") }
+
+fn is_id(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !is_digit(b) && !(b >= 'A' && b <= 'Z') && !(b >= 'a' && b <= 'z') && b != '-' { return false }
+    }
+    !s.is_empty()
+}
+
+fn compare(a: Version, b: Version) -> std.Ordering {
+    for i in 0..3 {
+        let c = compare_numbers(a.core[i], b.core[i])
+        if c != .Equal { return c }
+    }
+    compare_pre(a.pre, b.pre)
+}
+
+/// Digits without leading zeros: the longer number is larger.
+fn compare_numbers(a: str, b: str) -> std.Ordering {
+    if a.len() != b.len() { return a.len().cmp(b.len()) }
+    std.bytes.cmp(a, b)
+}
+
+fn compare_pre(a: Vec<str>, b: Vec<str>) -> std.Ordering {
+    // A release comes after its prereleases.
+    if a.is_empty() || b.is_empty() { return b.len().cmp(a.len()) }
+    for i in 0..std.num.min(a.len(), b.len()) {
+        let c = match (is_digits(a[i]), is_digits(b[i])) {
+            (true, true) => compare_numbers(a[i], b[i]),
+            (true, false) => std.Ordering.Less,
+            (false, true) => std.Ordering.Greater,
+            (false, false) => std.bytes.cmp(a[i], b[i]),
+        }
+        if c != .Equal { return c }
+    }
+    a.len().cmp(b.len())
+}

@@ -13,11 +13,12 @@ const USAGE = `usage:
   bloodify doctor
   bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
   bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
+  bloodify check trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
   bloodify gate trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
 
-exit codes: 0 pass, 1 mismatch or failed gate step, 2 usage error, broken toolchain or unusable original`;
+exit codes: 0 pass, 1 mismatch or failed step, 2 usage error, broken toolchain or unusable original`;
 
-// Not for gate, which checks that the original still reproduces the trace before it judges the port.
+// Not for check and gate, which check that the original still reproduces the trace before they judge the port.
 const CHANGED_FILES_HINT = "hint: files that the program reads may have changed since record. If so, record again";
 
 function main([verb, ...rest]: string[]): number {
@@ -28,8 +29,9 @@ function main([verb, ...rest]: string[]): number {
       return runRecord(rest);
     case "replay":
       return runReplay(rest);
+    case "check":
     case "gate":
-      return runGate(rest);
+      return runJudge(verb, rest);
     case "-h":
     case "--help":
       console.log(USAGE);
@@ -96,25 +98,29 @@ function runReplay(argv: string[]): number {
   return summary.pass ? 0 : 1;
 }
 
-function runGate(argv: string[]): number {
+/** `check` is `gate` without the held-out inputs. */
+function runJudge(verb: "check" | "gate", argv: string[]): number {
   try {
     const { values, positionals } = parseArgs({
       args: argv,
       allowPositionals: true,
       options: {
         port: { type: "string" },
-        "held-out": { type: "string" },
+        ...(verb === "gate" ? { "held-out": { type: "string" } } : {}) as { "held-out": { type: "string" } },
         ignore: { type: "string" },
         allow: { type: "string", multiple: true, default: [] },
       },
     });
     const { port, "held-out": heldOut } = values;
-    if (port === undefined || heldOut === undefined) throw new UsageError("gate needs --port and --held-out");
+    if (port === undefined || (verb === "gate" && heldOut === undefined)) {
+      throw new UsageError(verb === "gate" ? "gate needs --port and --held-out" : "check needs --port");
+    }
     const ignoreStderr = ignoresStderr(values.ignore);
     const { allow } = values;
     if (!allow.every((cap) => ALLOWABLE.includes(cap))) throw new UsageError(`--allow takes one of ${ALLOWABLE.join(", ")}`);
     const passed = gate({ trace: readTrace(positionals), port, heldOut, ignoreStderr, allow, print: console.log });
-    console.log(passed ? "gate passed" : "gate failed");
+    console.log(`${verb} ${passed ? "passed" : "failed"}`);
+    if (verb === "check" && passed) console.log("note: only gate tries held-out inputs");
     return passed ? 0 : 1;
   } finally {
     console.log("note: file and network side effects are not checked");

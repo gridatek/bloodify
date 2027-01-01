@@ -14,7 +14,7 @@ It works on command-line programs. This is an early preview: Blood is pre-alpha,
 npm install -g bloodify
 ```
 
-It needs Node 22.18 or newer, on Linux or macOS (untested). `doctor` and `gate` also need Blood 0.0.30 and Clang 16 or newer:
+It needs Node 22.18 or newer, on Linux or macOS (untested). `doctor`, `check` and `gate` also need Blood 0.0.30 and Clang 16 or newer:
 
 ```sh
 curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.30
@@ -37,8 +37,11 @@ bloodify gate trace.jsonl --port port --held-out held.jsonl
 
 `gate` checks the port's permissions, runs its tests, builds it, replays the trace, then compares it with the original on inputs that are not in the trace. It does not check file or network side effects.
 
+While you write a port, `bloodify check trace.jsonl --port port` runs the same steps without the held-out inputs. It is not in release 0.1.0.
+
 ## More
 
 - [Documentation](https://github.com/gridatek/bloodify#readme), which also covers the main version, written in Blood
+- [Skill for coding agents](https://github.com/gridatek/bloodify/tree/main/skills/bloodify)
 - [Starter port to copy](https://github.com/gridatek/bloodify/tree/main/templates/port)
 - [Changelog](https://github.com/gridatek/bloodify/blob/main/CHANGELOG.md)

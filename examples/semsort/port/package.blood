@@ -1,0 +1,6 @@
+Package {
+    name: "semsort"
+    version: "0.1.0"
+    entry: "semsort.main"
+    caps: [.Env, .Stdio]
+}
