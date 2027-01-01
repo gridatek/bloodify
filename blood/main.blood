@@ -4,11 +4,12 @@ const USAGE: str = r#"usage:
   bloodify doctor
   bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
   bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
+  bloodify check trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
   bloodify gate trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
 
-exit codes: 0 pass, 1 mismatch or failed gate step, 2 usage error, broken toolchain or unusable original"#
+exit codes: 0 pass, 1 mismatch or failed step, 2 usage error, broken toolchain or unusable original"#
 
-/// Not for `gate`, which checks that the original still reproduces the trace before it judges the port.
+/// Not for `check` and `gate`, which check that the original still reproduces the trace before they judge the port.
 const CHANGED_FILES_HINT: str = "hint: files that the program reads may have changed since record. If so, record again"
 
 pub fn main() -> u8 {
@@ -41,7 +42,7 @@ fn bloodify(args: [str]) -> u8
             for check in checks { if check.status != .Ok { code = 2 } }
             code
         },
-        "gate" => run_gate(rest)?,
+        "check" | "gate" => run_judge(args[0], rest)?,
         "-h" | "--help" => {
             print(USAGE)
             0
@@ -97,24 +98,28 @@ fn run_replay(argv: [str]) -> u8
     if passed { 0 } else { 1 }
 }
 
-fn run_gate(argv: [str]) -> u8
+/// `check` is `gate` without the held-out inputs.
+fn run_judge(verb: str, argv: [str]) -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
     fails { Interrupted, UsageError } {
     defer print("note: file and network side effects are not checked")
-    let options: [Opt; 4] = [
-        Opt { name: "port", takes_value: true }, Opt { name: "held-out", takes_value: true },
-        Opt { name: "ignore", takes_value: true }, Opt { name: "allow", takes_value: true },
+    let options: Vec<Opt> = [
+        Opt { name: "port", takes_value: true }, Opt { name: "ignore", takes_value: true }, Opt { name: "allow", takes_value: true },
     ]
+    if verb == "gate" { options.push(Opt { name: "held-out", takes_value: true }) }
     let parsed = parse_args(argv, options, true)?
-    let .Some(port) = parsed.last("port") else { fail UsageError { message: "gate needs --port and --held-out" } }
-    let .Some(held_out) = parsed.last("held-out") else { fail UsageError { message: "gate needs --port and --held-out" } }
+    let needs_these = if verb == "gate" { "gate needs --port and --held-out" } else { "check needs --port" }
+    let .Some(port) = parsed.last("port") else { fail UsageError { message: needs_these } }
+    let held_out = parsed.last("held-out")
+    if verb == "gate" && held_out.is_none() { fail UsageError { message: needs_these } }
     let ignore_stderr = ignores_stderr(parsed)?
     let allow = parsed.all("allow")
     for cap in allow {
         if !has(ALLOWABLE, cap) { fail UsageError { message: "--allow takes one of ${std.text.join(ALLOWABLE.to_vec(), ", ")}" } }
     }
     let passed = gate(read_trace(parsed.positionals)?, GateOptions { port, held_out, ignore_stderr, allow })?
-    print(if passed { "gate passed" } else { "gate failed" })
+    print(if passed { "$verb passed" } else { "$verb failed" })
+    if passed && verb == "check" { print("note: only gate tries held-out inputs") }
     if passed { 0 } else { 1 }
 }
 

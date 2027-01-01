@@ -29,6 +29,8 @@ test/            tests that any version must pass: bin cli gate slug template. b
                  versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other
 examples/slug/   slug.mjs in.jsonl held.jsonl port/
 examples/envcheck/  compares .env with .env.example: envcheck.mjs README.md in.jsonl fixtures/ port/, without held-out inputs
+examples/semsort/   sorts version numbers, ported by an agent with the skill: semsort.mjs README.md in.jsonl port/, without held-out inputs
+skills/bloodify/ SKILL.md, which takes an agent through a port
 templates/port/  starter port to copy, whose tests run on in-memory fakes
 ```
 
@@ -40,15 +42,17 @@ In both versions, `run` spawns one case and captures its result, and diffing liv
 bloodify doctor
 bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
 bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
+bloodify check  trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
 bloodify gate   trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
 ```
 
-Exit codes: 0 pass, 1 mismatch or a port that fails a `gate` step, 2 usage error, broken toolchain or unusable original.
+Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 usage error, broken toolchain or unusable original.
 
 - `record` runs every case twice and rejects unstable output and exit 101. It saves only the env vars named by `--env`.
 - `replay` compares exit code, stdout and stderr exactly. When a case fails, its text report ends with a hint that files the program reads
-  may have changed. `--json` and `gate` do not print it.
+  may have changed. `--json`, `check` and `gate` do not print it.
 - `gate` stops at the first failure: permissions, `blood check`, `blood test`, a fresh build into a temp folder, the replay, then the held-out inputs.
+- `check` is `gate` without the held-out inputs, in the same code. It ends with `check passed`, never `gate passed`, and says that only `gate` tries held-out inputs.
 - Before it replays the port, `gate` checks that the original still reproduces the trace. A wrong folder or a changed original exits 2.
 - For held-out inputs, the original runs under `record`'s rules, and the port is compared with it.
 - `gate` refuses a held-out file inside the `--port` folder (links resolved) and held-out cases that the trace already has.
@@ -119,6 +123,6 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 1. `doctor` and the CLI skeleton.
 2. `record`, `replay` and a basic `gate`, for command-line programs.
 3. Blood effect-harness template: a `test` block that swaps real effects for in-memory fakes.
-4. Analyzer that ranks what to port first, and an agent skill that drives the loop.
+4. `check` and an agent skill, then the rest of section 2 of `docs/roadmap.md`, in its order.
 
 Out of scope for now: HTTP recording, desktop GUI, function-level recording.

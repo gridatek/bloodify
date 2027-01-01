@@ -201,12 +201,15 @@ describe("the two versions", { skip: noBlood }, () => {
   const gate = (name: string, ...extra: string[]) =>
     ["gate", `${name}/trace.jsonl`, "--port", `${name}/port`, "--held-out", `${name}/held.jsonl`, ...extra];
 
-  test("print the same gate report", () => {
+  const check = (name: string, ...extra: string[]) => ["check", `${name}/trace.jsonl`, "--port", `${name}/port`, ...extra];
+
+  test("print the same gate and check report", () => {
     const main = "port/main.blood";
     const manifest = "port/package.blood";
     const caps = "caps: [.Env, .Stdio]";
     slug("passes");
     assert.equal(same(gate("passes")).exit, 0);
+    assert.equal(same(check("passes", "--allow", "Fs", "--ignore", "stderr")).exit, 0);
     assert.equal(same(gate("passes", "--allow", "Fs", "--allow", "Net", "--ignore", "stderr")).exit, 0);
     for (const [name, exit, ...edits] of [
       ["fails-check", 1, [main, "let gap = false", 'let gap: bool = "no"']],
@@ -229,10 +232,11 @@ describe("the two versions", { skip: noBlood }, () => {
       const r = same(gate(name), { BLOOD_TOOLCHAIN_AUTO: "0" });
       assert.equal(r.exit, exit, name + r.stdout + r.stderr);
       assert.match(r.stdout, /note: file and network side effects are not checked\n$/);
+      if (["fails-replay", "changed-original"].includes(name)) assert.equal(same(check(name)).exit, exit, name);
     }
   });
 
-  test("give the same message when gate cannot start", () => {
+  test("give the same message when gate or check cannot start", () => {
     slug("refused");
     symlinkSync("refused/port", join(cwd, "alias"));
     symlinkSync("nowhere", join(cwd, "dangling"));
@@ -243,6 +247,7 @@ describe("the two versions", { skip: noBlood }, () => {
     // No blood here, so a command line that gets that far says so.
     const env = { PATH: cwd };
     for (const args of [
+      ["check"], ["check", "x"], ["check", "x", "--held-out", "y"], check("refused"), check("missing"), check("refused", "extra"), check("refused", "--allow", "x"),
       ["gate"], ["gate", "-x"], ["gate", "--fast"], ["gate", "x", "--port"], ["gate", "x", "--port", "--held-out"],
       gate("refused", "--allow", "Stdio"), gate("refused", "--allow", ""), gate("refused", "--ignore", "stdout"), gate("refused", "extra"),
       gate("refused"), gate("missing"), held("refused/held.jsonl", "alias"), held("refused/held.jsonl", "refused"), held("refused/held.jsonl", "dangling"),

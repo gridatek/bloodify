@@ -1,0 +1,102 @@
+namespace semsort
+
+/// In-memory stand-ins for what `run` needs. Each `provide { Fakes }` starts them empty.
+layer Fakes = { std.sys.Env.Test, std.sys.Stdio.Capture }
+
+/// What a run did, named like `out` in a trace case.
+struct Out { exit: u8, stdout: str, stderr: str }
+
+/// Run the port on a trace case's `args` and `stdin`. Call it once per `provide`, because the fakes keep their state.
+fn run_case(args: Vec<str>, stdin: [u8]) -> Out
+    needs { std.sys.Env, std.sys.Env.TestControl, std.sys.Stdio, std.sys.Stdio.CaptureControl }
+    fails { std.Malformed } {
+    for arg in args { std.sys.Env.Test.push_arg(arg) }
+    std.sys.Stdio.Capture.feed(stdin)
+    let exit = try { run()? } catch {
+        std.sys.IoError { .. } => uncaught("std.sys.IoError"),
+    }
+    Out { exit, stdout: std.sys.Stdio.Capture.stdout_text()?, stderr: std.sys.Stdio.Capture.stderr_text()? }
+}
+
+/// What a built program does with a failure that reaches the end of `main`.
+fn uncaught(error: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("blood failure: $error")
+    1
+}
+
+test "--help wins over an unknown option" {
+    provide { Fakes } {
+        let out = run_case(["--nope", "--help"], "bad")?
+        assert out.exit == 0
+        assert out.stdout == "usage: semsort [--reverse] [--max] [--no-pre]\n"
+        assert out.stderr == ""
+    }
+}
+
+test "the first unknown option is a usage error" {
+    provide { Fakes } {
+        let out = run_case(["--max", "-r", "-x"], "1.0.0")?
+        assert out.exit == 2
+        assert out.stdout == ""
+        assert out.stderr == "semsort: unknown option -r\nusage: semsort [--reverse] [--max] [--no-pre]\n"
+    }
+}
+
+test "sorts by precedence and keeps equal versions in order" {
+    provide { Fakes } {
+        let out = run_case([], "1.10.0\nv1.9.0+b\n1.9.0+a\n1.9.0-b\n1.9.0-a.1\n1.9.0-a\n1.9.0-10\n1.9.0-9\n")?
+        assert out.exit == 0
+        assert out.stdout == "1.9.0-9\n1.9.0-10\n1.9.0-a\n1.9.0-a.1\n1.9.0-b\nv1.9.0+b\n1.9.0+a\n1.10.0\n"
+        assert out.stderr == ""
+    }
+}
+
+test "numbers larger than 64 bits" {
+    provide { Fakes } {
+        let out = run_case([], "18446744073709551617.0.0\n18446744073709551616.0.0\n9.0.0")?
+        assert out.stdout == "9.0.0\n18446744073709551616.0.0\n18446744073709551617.0.0\n"
+    }
+}
+
+test "--reverse --max gives the lowest, after --no-pre" {
+    provide { Fakes } {
+        let out = run_case(["--reverse", "--max", "--no-pre"], "1.0.0-a\n2.0.0\n1.0.0\n")?
+        assert out.exit == 0
+        assert out.stdout == "1.0.0\n"
+    }
+}
+
+test "--max without versions prints nothing" {
+    provide { Fakes } {
+        let out = run_case(["--max"], "")?
+        assert out.exit == 0
+        assert out.stdout == ""
+    }
+}
+
+test "bad lines are counted from 1, blank ones included, and exit 1" {
+    provide { Fakes } {
+        let out = run_case([], b"1.0.0\r\n\r\n 1.0 \n\xff\n")?
+        assert out.exit == 1
+        assert out.stdout == "1.0.0\n"
+        assert out.stderr == "semsort: line 3: not a version: 1.0\nsemsort: line 4: not a version: \u{fffd}\n"
+    }
+}
+
+test "trim removes what JavaScript removes" {
+    assert trim("\u{feff}\u{a0} a\u{3000}b \u{2028}\r\n") == "a\u{3000}b"
+    assert trim("\u{85}a\u{200b}") == "\u{85}a\u{200b}"
+    assert trim("\u{2003}\t") == ""
+}
+
+test "the grammar" {
+    for good in ["0.0.0", "v1.2.3", "1.0.0-0", "1.0.0-01a", "1.0.0--", "1.0.0+01", "1.0.0-a.b+c-d.e"] {
+        assert parse(good).is_some()
+    }
+    for bad in [
+        "", "v", "vv1.0.0", "V1.0.0", "1.0", "1.0.0.0", "01.0.0", "1..0", "1.0.0-", "1.0.0-01", "1.0.0-a..b", "1.0.0+",
+        "1.0.0+a+b", "1.0.0-+a", "1.0.0-a_b", "1.0.0-\u{e9}",
+    ] {
+        assert parse(bad).is_none()
+    }
+}

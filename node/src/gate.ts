@@ -14,8 +14,8 @@ export type GateOptions = {
   trace: Trace;
   /** Folder of the Blood package. */
   port: string;
-  /** Input file that the porting agent must not have seen. */
-  heldOut: string;
+  /** Input file that the porting agent must not have seen. Without it, the held-out step is left out. */
+  heldOut: string | undefined;
   ignoreStderr: boolean;
   /** Names from ALLOWABLE that the port may use. */
   allow: string[];
@@ -25,9 +25,7 @@ export type GateOptions = {
 /** Judge a port step by step. Returns false when the port fails, and throws UsageError when it cannot be judged. */
 export function gate({ trace, port, heldOut, ignoreStderr, allow, print }: GateOptions): boolean {
   if (!existsSync(join(port, "package.blood"))) throw new UsageError(`--port ${port}: no package.blood there`);
-  refuseInside(heldOut, port);
-  const inputs = parseInputs(readFileSync(heldOut, "utf8"), heldOut);
-  refuseRecorded(inputs, trace);
+  const inputs = heldOut === undefined ? undefined : readHeldOut(heldOut, port, trace);
 
   const step = (name: string, detail: string): boolean => {
     print(formatChecks([{ name, status: detail ? "fail" : "ok", detail }]));
@@ -68,14 +66,14 @@ export function gate({ trace, port, heldOut, ignoreStderr, allow, print }: GateO
     const drift = replay(trace, cmd, { ignoreStderr });
     if (failures(drift).length > 0) {
       throw new UsageError(
-        `the original no longer reproduces the trace. Run gate in the folder where you ran record, or record again\n${formatResults(drift)}`,
+        `the original no longer reproduces the trace. Run this in the folder where you ran record, or record again\n${formatResults(drift)}`,
       );
     }
 
     const replayed = replay(trace, [program], { ignoreStderr });
     const passed = step(`replay of ${count(trace.cases)}`, failures(replayed).length > 0 ? formatResults(replayed) : "");
     warn(trace.cases);
-    if (!passed) return false;
+    if (!passed || inputs === undefined) return passed;
 
     const held = record(inputs, { cmd, env, timeout_ms });
     if (held.rejected.length > 0) {
@@ -88,6 +86,13 @@ export function gate({ trace, port, heldOut, ignoreStderr, allow, print }: GateO
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+function readHeldOut(file: string, port: string, trace: Trace): Input[] {
+  refuseInside(file, port);
+  const inputs = parseInputs(readFileSync(file, "utf8"), file);
+  refuseRecorded(inputs, trace);
+  return inputs;
 }
 
 /** An agent that works in the port folder could read the held-out answers there. */

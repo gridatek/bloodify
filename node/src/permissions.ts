@@ -6,7 +6,7 @@ import { run } from "./run.ts";
 import type { RunOptions } from "./run.ts";
 import { decode, UsageError } from "./trace.ts";
 
-/** What a port gets only when whoever runs `gate` allows it. */
+/** What a port gets only when whoever runs `check` or `gate` allows it. */
 export const ALLOWABLE = ["Fs", "Net", "Process", "Db", "Ffi"];
 
 /** Host access that lets a port neither run another program nor reach files. */
@@ -113,4 +113,4 @@ const unusable = (args: string) =>
   new UsageError(`blood ${args} did not answer as bloodify expects, so the port was not judged. Run bloodify doctor`);
 
 const hint = (cap: string) =>
-  ALLOWABLE.includes(cap) ? `. If the original needs it, run gate with --allow ${cap}` : ", which gate does not know";
+  ALLOWABLE.includes(cap) ? `. If the original needs it, the user can allow it with --allow ${cap}` : ", which gate does not know";

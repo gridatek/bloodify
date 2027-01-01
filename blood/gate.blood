@@ -1,24 +1,24 @@
 namespace bloodify
 
-/// `port` is the folder of the Blood package, `held_out` an input file that the porting agent must not have seen,
-/// and `allow` holds the names from `ALLOWABLE` that the port may use.
-pub struct GateOptions { port: str, held_out: str, ignore_stderr: bool, allow: Vec<str> }
+/// `port` is the folder of the Blood package, `held_out` an input file that the porting agent must not have seen
+/// (without it, the held-out step is left out), and `allow` holds the names from `ALLOWABLE` that the port may use.
+pub struct GateOptions { port: str, held_out: Option<str>, ignore_stderr: bool, allow: Vec<str> }
 
 /// Judge a port step by step. Returns false when the port fails, and fails when it cannot be judged.
 pub fn gate(trace: Trace, options: GateOptions) -> bool
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
     fails { Interrupted, UsageError } {
     let port = options.port.clone()
-    let held_out = options.held_out.clone()
     if !is_there(join_path(port, "package.blood")) { fail UsageError { message: "--port $port: no package.blood there" } }
-    refuse_inside(held_out, port)?
-    let inputs = parse_inputs(read_file(held_out)?, held_out)?
-    refuse_recorded(inputs, trace)?
+    let inputs: Option<Vec<Given>> = match options.held_out.clone() {
+        .Some(file) => .Some(read_held_out(file, port, trace)?),
+        .None => .None,
+    }
     with_temp_dir("bloodify-gate-") { dir => judge_port(trace, options, inputs, "$dir/port")? }?
 }
 
 /// `program` is where the fresh build of the port goes.
-fn judge_port(trace: Trace, options: GateOptions, inputs: [Given], program: str) -> bool
+fn judge_port(trace: Trace, options: GateOptions, given: Option<Vec<Given>>, program: str) -> bool
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
     fails { Interrupted, UsageError } {
     let env: Vec<(str, str)> = [("BLOOD_NO_VERDICT_CACHE", "1")]
@@ -51,7 +51,7 @@ fn judge_port(trace: Trace, options: GateOptions, inputs: [Given], program: str)
     let drift = replay(trace, trace.header.cmd, options.ignore_stderr)?
     if count_failed(drift) > 0 {
         fail UsageError {
-            message: "the original no longer reproduces the trace. Run gate in the folder where you ran record, or record again\n${format_results(drift)}",
+            message: "the original no longer reproduces the trace. Run this in the folder where you ran record, or record again\n${format_results(drift)}",
         }
     }
 
@@ -60,6 +60,7 @@ fn judge_port(trace: Trace, options: GateOptions, inputs: [Given], program: str)
     let passed = step("replay of ${count(trace.cases.len())}", report)
     if options.ignore_stderr { warn_exits(trace) }
     if !passed { return false }
+    let .Some(inputs) = given else { return true }
 
     let held = record(inputs, trace.header)?
     if !held.rejected.is_empty() {
@@ -84,6 +85,13 @@ fn warn_exits(trace: Trace) needs { std.sys.Stdio } {
     }
     if ids.is_empty() { return }
     print("warn the original exits 1 in ${std.text.join(ids, ", ")}: with --ignore stderr, a port that crashes there can pass")
+}
+
+fn read_held_out(file: str, port: str, trace: Trace) -> Vec<Given> needs { std.sys.Fs } fails { UsageError } {
+    refuse_inside(file, port)?
+    let inputs = parse_inputs(read_file(file)?, file)?
+    refuse_recorded(inputs, trace)?
+    inputs
 }
 
 /// An agent that works in the port folder could read the held-out answers there.

@@ -72,6 +72,12 @@ jobs:
           (cd port && blood check && blood lint && blood test && blood build -o "$RUNNER_TEMP/envcheck")
           "$RUNNER_TEMP/bloodify" record --inputs in.jsonl --out trace.jsonl -- node envcheck.mjs
           "$RUNNER_TEMP/bloodify" replay trace.jsonl -- "$RUNNER_TEMP/envcheck"
+      - name: Check the semsort port
+        working-directory: examples/semsort
+        run: |
+          (cd port && blood lint)
+          "$RUNNER_TEMP/bloodify" record --inputs in.jsonl --out trace.jsonl -- node semsort.mjs
+          "$RUNNER_TEMP/bloodify" check trace.jsonl --port port
       - name: Gate the Blood version against the Node version
         working-directory: test/self
         run: |

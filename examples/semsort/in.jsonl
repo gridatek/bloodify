@@ -1,0 +1,75 @@
+{"args":[],"stdin":"1.0.0\n1.0.0-rc.1\n1.0.0-beta.11\n1.0.0-beta.2\n1.0.0-beta\n1.0.0-alpha.beta\n1.0.0-alpha.1\n1.0.0-alpha\n2.1.1\n2.1.0\n2.0.0\n"}
+{"args":["--reverse"],"stdin":"1.0.0\n1.0.0-rc.1\n1.0.0-beta.11\n1.0.0-beta.2\n1.0.0-beta\n1.0.0-alpha.beta\n1.0.0-alpha.1\n1.0.0-alpha\n2.1.1\n2.1.0\n2.0.0\n"}
+{"args":["--max"],"stdin":"1.0.0\n1.0.0-rc.1\n1.0.0-beta.11\n1.0.0-beta.2\n1.0.0-beta\n1.0.0-alpha.beta\n1.0.0-alpha.1\n1.0.0-alpha\n2.1.1\n2.1.0\n2.0.0\n"}
+{"args":["--no-pre"],"stdin":"1.0.0\n1.0.0-rc.1\n1.0.0-beta.11\n1.0.0-beta.2\n1.0.0-beta\n1.0.0-alpha.beta\n1.0.0-alpha.1\n1.0.0-alpha\n2.1.1\n2.1.0\n2.0.0\n"}
+{"args":["--reverse","--max"],"stdin":"1.0.0\n1.0.0-rc.1\n1.0.0-beta.11\n1.0.0-beta.2\n1.0.0-beta\n1.0.0-alpha.beta\n1.0.0-alpha.1\n1.0.0-alpha\n2.1.1\n2.1.0\n2.0.0\n"}
+{"args":["--max","--no-pre"],"stdin":"1.0.0\n1.0.0-rc.1\n1.0.0-beta.11\n1.0.0-beta.2\n1.0.0-beta\n1.0.0-alpha.beta\n1.0.0-alpha.1\n1.0.0-alpha\n2.1.1\n2.1.0\n2.0.0\n"}
+{"args":["--reverse","--no-pre"],"stdin":"1.0.0\n1.0.0-rc.1\n1.0.0-beta.11\n1.0.0-beta.2\n1.0.0-beta\n1.0.0-alpha.beta\n1.0.0-alpha.1\n1.0.0-alpha\n2.1.1\n2.1.0\n2.0.0\n"}
+{"args":["--no-pre","--max","--reverse"],"stdin":"1.0.0\n1.0.0-rc.1\n1.0.0-beta.11\n1.0.0-beta.2\n1.0.0-beta\n1.0.0-alpha.beta\n1.0.0-alpha.1\n1.0.0-alpha\n2.1.1\n2.1.0\n2.0.0\n"}
+{"args":["--max","--max"],"stdin":"1.0.0\n1.0.0-rc.1\n1.0.0-beta.11\n1.0.0-beta.2\n1.0.0-beta\n1.0.0-alpha.beta\n1.0.0-alpha.1\n1.0.0-alpha\n2.1.1\n2.1.0\n2.0.0\n"}
+{"args":["--help"]}
+{"args":["--nope","--help"],"stdin":"x"}
+{"args":["--nope"],"stdin":"1.0.0\n1.0.0-rc.1\n1.0.0-beta.11\n1.0.0-beta.2\n1.0.0-beta\n1.0.0-alpha.beta\n1.0.0-alpha.1\n1.0.0-alpha\n2.1.1\n2.1.0\n2.0.0\n"}
+{"args":["--max","-r","--zzz"],"stdin":"bad"}
+{"args":[""],"stdin":"1.0.0"}
+{"args":["--reverse=1"]}
+{"args":["--max","1.0.0"]}
+{"args":["hé 😀"]}
+{"args":["--Help"]}
+{"args":["--"]}
+{"args":["a\nb"]}
+{"args":[]}
+{"args":[],"stdin":""}
+{"args":["--max"],"stdin":""}
+{"args":[],"stdin":"\n\n \n\t\r\n"}
+{"args":[],"stdin":"1.0.0"}
+{"args":[],"stdin":"2.0.0\r\n1.0.0\r\n"}
+{"args":[],"stdin":"2.0.0\r1.0.0"}
+{"args":[],"stdin":"2.0.0\r\r\n1.0.0\r"}
+{"args":[],"stdin":"\r\n\nbad\r\n\nworse"}
+{"args":["--max"],"stdin":"bad\n1.0.0-a\n"}
+{"args":["--no-pre"],"stdin":"1.0.0-a\nbad\n"}
+{"args":["--no-pre","--max"],"stdin":"1.0.0-a\n"}
+{"args":[],"stdin":"  1.0.0  \n\t0.9.0\u000b\f\n"}
+{"args":[],"stdin":" 1.0.0 \n \n x y \n0.1.0\n"}
+{"args":[],"stdin":" 1.0.0 \n \n x y \n0.1.0\n"}
+{"args":[],"stdin":" 1.0.0 \n \n x y \n0.1.0\n"}
+{"args":[],"stdin":" 1.0.0 \n \n x y \n0.1.0\n"}
+{"args":[],"stdin":" 1.0.0 \n \n x y \n0.1.0\n"}
+{"args":[],"stdin":" 1.0.0 \n \n x y \n0.1.0\n"}
+{"args":[],"stdin":" 1.0.0 \n \n x y \n0.1.0\n"}
+{"args":[],"stdin":" 1.0.0 \n \n x y \n0.1.0\n"}
+{"args":[],"stdin":" 1.0.0 \n \n x y \n0.1.0\n"}
+{"args":[],"stdin":"　1.0.0　\n　\n　x　y　\n0.1.0\n"}
+{"args":[],"stdin":"﻿1.0.0﻿\n﻿\n﻿x﻿y﻿\n0.1.0\n"}
+{"args":[],"stdin":"1.0.0\n\nxy\n0.1.0\n"}
+{"args":[],"stdin":"᠎1.0.0᠎\n᠎\n᠎x᠎y᠎\n0.1.0\n"}
+{"args":[],"stdin":"​1.0.0​\n​\n​x​y​\n0.1.0\n"}
+{"args":[],"stdin":"⁠1.0.0⁠\n⁠\n⁠x⁠y⁠\n0.1.0\n"}
+{"args":[],"stdin":"\u001c1.0.0\u001c\n\u001c\n\u001cx\u001cy\u001c\n0.1.0\n"}
+{"args":[],"stdin":"\u00001.0.0\u0000\n\u0000\n\u0000x\u0000y\u0000\n0.1.0\n"}
+{"args":[],"stdin":"﻿2.0.0\n1.0.0\n"}
+{"args":[],"stdin":"v1.0.0\nV1.0.0\nvv1.0.0\nv 1.0.0\n=1.0.0\n1\n1.0\n1.0.0.0\n.1.0\n1..0\n1.0.\n01.0.0\n1.00.0\n1.0.01\n0.0.0\n-1.0.0\n+1.0.0\n1.a.0\n1.0.0 2.0.0\n"}
+{"args":[],"stdin":"1.0.0-\n1.0.0-a.\n1.0.0-.a\n1.0.0-a..b\n1.0.0-01\n1.0.0-0\n1.0.0-00\n1.0.0-01a\n1.0.0-0-1\n1.0.0--\n1.0.0---\n1.0.0--1\n1.0.0-a_b\n1.0.0-1.02\n1.0.0-a b\n1.0.0-é\n1.0.0-١\n١.0.0\n1.0.0-A.Z.z\n"}
+{"args":[],"stdin":"1.0.0+\n1.0.0+a\n1.0.0+01\n1.0.0+a..b\n1.0.0+a.\n1.0.0+a+b\n1.0.0-a+b-c\n1.0.0+b-a\n1.0.0-+b\n1.0.0-a+\n1.0.0+a_b\n1.0.0+é\n1.0.0-+\n1.0+a\n"}
+{"args":[],"stdin":"1.10.0\n1.9.0\n1.2.10\n1.2.9\n10.0.0\n9.0.0\n"}
+{"args":[],"stdin":"18446744073709551616.0.0\n18446744073709551615.0.0\n99999999999999999999999999999999.0.0\n1.0.0-18446744073709551617\n1.0.0-18446744073709551616\n1.0.0-9\n0.99999999999999999999.0\n0.0.100000000000000000000\n"}
+{"args":[],"stdin":"1.0.0-a\n1.0.0-Z\n1.0.0--\n1.0.0-9\n1.0.0-0a\n1.0.0-10\n1.0.0-a.b\n1.0.0-a-b\n1.0.0-ab\n1.0.0-a.1\n1.0.0-a.1.0\n1.0.0-A\n"}
+{"args":[],"stdin":"v1.0.0\n1.0.0+b\n1.0.0\n1.0.0+a\n1.0.0-x+2\n1.0.0-x+1\nv1.0.0-x\n"}
+{"args":["--reverse"],"stdin":"v1.0.0\n1.0.0+b\n1.0.0\n1.0.0+a\n1.0.0-x+2\n1.0.0-x+1\nv1.0.0-x\n"}
+{"args":["--max"],"stdin":"v1.0.0\n1.0.0+b\n1.0.0\n1.0.0+a\n1.0.0-x+2\n1.0.0-x+1\nv1.0.0-x\n"}
+{"args":["--max","--reverse"],"stdin":"v1.0.0\n1.0.0+b\n1.0.0\n1.0.0+a\n1.0.0-x+2\n1.0.0-x+1\nv1.0.0-x\n"}
+{"args":["--no-pre","--max"],"stdin":"v1.0.0\n1.0.0+b\n1.0.0\n1.0.0+a\n1.0.0-x+2\n1.0.0-x+1\nv1.0.0-x\n"}
+{"args":[],"stdin":"0.0.0+n0\n1.0.1+n1\n2.0.0+n2\n0.0.1+n3\n1.0.0+n4\n2.0.1+n5\n0.0.0+n6\n1.0.1+n7\n2.0.0+n8\n0.0.1+n9\n1.0.0+n10\n2.0.1+n11\n0.0.0+n12\n1.0.1+n13\n2.0.0+n14\n0.0.1+n15\n1.0.0+n16\n2.0.1+n17\n0.0.0+n18\n1.0.1+n19\n2.0.0+n20\n0.0.1+n21\n1.0.0+n22\n2.0.1+n23\n0.0.0+n24\n1.0.1+n25\n2.0.0+n26\n0.0.1+n27\n1.0.0+n28\n2.0.1+n29\n0.0.0+n30\n1.0.1+n31\n2.0.0+n32\n0.0.1+n33\n1.0.0+n34\n2.0.1+n35\n0.0.0+n36\n1.0.1+n37\n2.0.0+n38\n0.0.1+n39\n1.0.0+n40\n2.0.1+n41\n0.0.0+n42\n1.0.1+n43\n2.0.0+n44\n0.0.1+n45\n1.0.0+n46\n2.0.1+n47\n0.0.0+n48\n1.0.1+n49\n2.0.0+n50\n0.0.1+n51\n1.0.0+n52\n2.0.1+n53\n0.0.0+n54\n1.0.1+n55\n2.0.0+n56\n0.0.1+n57\n1.0.0+n58\n2.0.1+n59"}
+{"args":["--reverse"],"stdin":"1.0.0\n1.0.0\n"}
+{"args":[],"stdin":{"b64":"MS4wLjAg/wr/MC4xLjAKMC4wLjEKMi4wLjD/"}}
+{"args":[],"stdin":{"b64":"MS4wLjAg4oIK4oIwLjEuMAowLjAuMQoyLjAuMOKC"}}
+{"args":[],"stdin":{"b64":"MS4wLjAg4iihCuIooTAuMS4wCjAuMC4xCjIuMC4w4iih"}}
+{"args":[],"stdin":{"b64":"MS4wLjAg8J+YCvCfmDAuMS4wCjAuMC4xCjIuMC4w8J+Y"}}
+{"args":[],"stdin":{"b64":"MS4wLjAg7aCACu2ggDAuMS4wCjAuMC4xCjIuMC4w7aCA"}}
+{"args":[],"stdin":{"b64":"MS4wLjAgwK8KwK8wLjEuMAowLjAuMQoyLjAuMMCv"}}
+{"args":[],"stdin":{"b64":"MS4wLjAg9JCAgAr0kICAMC4xLjAKMC4wLjEKMi4wLjD0kICA"}}
+{"args":[],"stdin":{"b64":"MS4wLjAggAqAMC4xLjAKMC4wLjEKMi4wLjCA"}}
+{"args":[],"stdin":{"b64":"MS4wLjAg8ICAQQrwgIBBMC4xLjAKMC4wLjEKMi4wLjDwgIBB"}}
+{"args":[],"stdin":{"b64":"MS4wLjAgwwrDMC4xLjAKMC4wLjEKMi4wLjDD"}}
+{"args":[],"stdin":"é\n😀\n$x ${y}\n"}

@@ -1,6 +1,6 @@
 namespace bloodify
 
-/// What a port gets only when whoever runs `gate` allows it.
+/// What a port gets only when whoever runs `check` or `gate` allows it.
 pub const ALLOWABLE: [str; 5] = ["Fs", "Net", "Process", "Db", "Ffi"]
 
 /// Host access that lets a port neither run another program nor reach files.
@@ -236,5 +236,5 @@ fn unusable(asked: str) -> UsageError {
 }
 
 fn hint(cap: str) -> str {
-    if has(ALLOWABLE, cap) { ". If the original needs it, run gate with --allow $cap" } else { ", which gate does not know" }
+    if has(ALLOWABLE, cap) { ". If the original needs it, the user can allow it with --allow $cap" } else { ", which gate does not know" }
 }

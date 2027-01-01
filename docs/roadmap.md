@@ -15,31 +15,31 @@ This is an early preview. Blood is pre-alpha, so a new Blood version can break B
 
 ## 2. The most useful additions
 
-About a week. Try 0.1.0 on real programs first, and let that change this list.
+In this order. About a week. Let what we learn from real programs change this list.
 
-| Feature | What it does | Rough time |
-|---|---|---|
-| `analyze` | Ranks what to port first | 0.5 to 1 day, with the skill |
-| Agent skill | Lets a coding agent drive record, port, replay and gate | |
-| Porting loop | The agent ports, `gate` checks, repeat until it passes | 1 day |
-| Fuzzing | Tries generated inputs on the original and the port | 1 to 2 days, with the next two |
-| Speed comparison | Times the original against the port | |
-| `worth-it` | Estimates the gain before any porting | |
-| Single functions, JS/TS | Ports one function inside a running app | 2 to 4 days |
+| | Feature | What it does | Rough time |
+|---|---|---|---|
+| 1 | `check` | Runs every `gate` step except the held-out one | Done |
+| | [Agent skill](../skills/bloodify/SKILL.md) | Takes a coding agent from the original program to a port that passes `check` | Done |
+| 2 | Call Blood from Node | A test that shows whether single functions are possible | Not estimated |
+| 3 | Porting loop | The agent ports, `gate` checks, repeat until it passes | 1 day |
+| 4 | Fuzzing | Tries generated inputs on the original and the port | 1 to 2 days, with the speed comparison |
+| | Speed comparison | Times the original against the port | |
+| 5 | Single functions, JS/TS | Ports one function inside a running app | 2 to 4 days |
+| 6 | `analyze` | Ranks what to port first | 0.5 to 1 day |
+| | `worth-it` | Estimates the gain before any porting | Not estimated |
 
-**Check first for single functions:** the original app has to call the port. Blood can build C libraries, but its docs do not say how to call them from Node. Try that before planning the rest.
+**Why calling Blood from Node comes early:** for single functions, the original app has to call the port. Blood can build C libraries, but its docs do not say how to call them from Node.
 
 The porting loop must keep held-out inputs away from the agent, or `gate` proves nothing.
 
 ### Gaps found in the first real port
 
-From porting [`examples/envcheck`](../examples/envcheck). Not planned yet.
+From porting [`examples/envcheck`](../examples/envcheck). Not planned yet. `check` closed two of them: it runs every `gate` step except the held-out one, and builds and replays in one command.
 
 - Name or describe a case, so that a failing `c23` is easy to find
 - Show a trace in a readable form
 - Print only the failing cases in `replay`
-- Build the port and replay it in one command
-- Run every `gate` step except the held-out one, so that the porter can check the rest
 - Notice when files named by held-out cases are in the port folder
 - Allow reading files without writing them (`--allow Fs` allows both), if Blood can
 - Run `blood lint` in `gate`

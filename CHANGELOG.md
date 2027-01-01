@@ -1,5 +1,12 @@
 # Changelog
 
+## Not released yet
+
+- `check` runs every step of `gate` except the held-out one, for use while porting.
+- A skill in `skills/bloodify` that takes a coding agent through a port.
+- A new example, `examples/semsort`, ported by an agent with that skill.
+- Two messages that `gate` and `check` share no longer name `gate`.
+
 ## 0.1.0
 
 First release, an early preview. Blood is pre-alpha, so a new Blood version can break Bloodify. This one was checked on Blood 0.0.30 only.

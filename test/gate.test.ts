@@ -53,6 +53,8 @@ function rewrite(dir: string, file: string, from: string, to: string): void {
 const gate = (dir: string, extra: string[] = [], env = {}) =>
   bloodify(dir, ["gate", "trace.jsonl", "--port", "port", "--held-out", "held.jsonl", ...extra], env);
 
+const check = (dir: string, extra: string[] = [], env = {}) => bloodify(dir, ["check", "trace.jsonl", "--port", "port", ...extra], env);
+
 /** An environment where `blood` runs `answer` for one command line, and the real Blood for the others. */
 function fakeBlood(dir: string, command: string, answer: string) {
   const real = spawnSync("sh", ["-c", "command -v blood"], { encoding: "utf8" }).stdout.trim();
@@ -79,7 +81,7 @@ describe("gate", { concurrency: true }, () => {
     ["blood build", /no `entry:` field/, ["port/package.blood", '    entry: "slug.main"\n', ""]],
     ["replay of 7 cases", /FAIL c6\n.*stderr: differs/, [main, "slug: empty result", "slug: nothing left"]],
   ] as [string, RegExp, [string, string, string]][]) {
-    test(`gate stops and exits 1 when the port fails ${failed}`, { skip: noBlood }, async () => {
+    test(`gate and check stop and exit 1 when the port fails ${failed}`, { skip: noBlood }, async () => {
       const dir = slug();
       rewrite(dir, ...edit);
       const r = await gate(dir);
@@ -89,6 +91,7 @@ describe("gate", { concurrency: true }, () => {
       assert.match(r.stdout, output);
       assert.ok(r.stdout.endsWith(`gate failed\n${NOTE}`));
       assert.equal(r.stderr, "");
+      assert.deepEqual(await check(dir), { ...r, stdout: r.stdout.replace(/gate failed(?=\n.*\n$)/, "check failed") });
     });
   }
 
@@ -215,10 +218,10 @@ describe("gate", { concurrency: true }, () => {
 
     const refusals: [fields: string, reason: string, allow: string | null][] = [
       ...["Fs", "Net", "Process", "Db"].map((cap): [string, string, string] => [
-        `caps: [.Stdio, .${cap}]`, `caps has .${cap}. If the original needs it, run gate with --allow ${cap}`, cap,
+        `caps: [.Stdio, .${cap}]`, `caps has .${cap}. If the original needs it, the user can allow it with --allow ${cap}`, cap,
       ]),
-      [`${fine}, ffi: Ffi {}`, "ffi lets it call C code. If the original needs it, run gate with --allow Ffi", "Ffi"],
-      [`${fine}, deps: [Dep { name: "c", allow_ffi: true }]`, "allow_ffi lets c call C code. If the original needs it, run gate with --allow Ffi", "Ffi"],
+      [`${fine}, ffi: Ffi {}`, "ffi lets it call C code. If the original needs it, the user can allow it with --allow Ffi", "Ffi"],
+      [`${fine}, deps: [Dep { name: "c", allow_ffi: true }]`, "allow_ffi lets c call C code. If the original needs it, the user can allow it with --allow Ffi", "Ffi"],
       [`${fine}, test_caps: [.Fs]`, "test_caps would let a test change the port or read files", null],
       ["caps: []", "package.blood must list its caps, such as caps: [.Env, .Stdio]", null],
       ["deps: []", "package.blood must list its caps, such as caps: [.Env, .Stdio]", null],
@@ -441,6 +444,60 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
       [["trace.jsonl", "--port", "port", "--held-out", "held.jsonl", "--fast"], /--fast/],
     ] as [string[], RegExp][]) {
       const r = await bloodify(dir, ["gate", ...args]);
+      assert.deepEqual([r.exit, r.stdout], [2, NOTE], args.join(" "));
+      assert.match(r.stderr, message);
+    }
+  });
+});
+
+const CHECKED = `check passed\nnote: only gate tries held-out inputs\n${NOTE}`;
+
+describe("check", { concurrency: true }, () => {
+  test("a correct port passes every step but the held-out one", { skip: noBlood }, async () => {
+    const dir = slug();
+    rmSync(join(dir, "held.jsonl"));
+    assert.deepEqual(await check(dir), { exit: 0, stdout: `${PASSED.slice(0, 5).join("\n")}\n${CHECKED}`, stderr: "" });
+  });
+
+  test("a port that hard-codes the recorded outputs passes, which is why it points to gate", { skip: noBlood }, async () => {
+    const dir = slug();
+    hardCode(dir);
+    const r = await check(dir);
+    assert.equal(r.exit, 0, r.stdout + r.stderr);
+    assert.ok(r.stdout.endsWith(CHECKED));
+    assert.doesNotMatch(r.stdout, /gate passed/);
+  });
+
+  test("--allow and --ignore stderr work as in gate", { skip: noBlood }, async () => {
+    const dir = slug();
+    runOriginal(dir);
+    rewrite(dir, "port/package.blood", "[.Env, .Stdio]", "[.Env, .Stdio, .Process]");
+    const refused = await check(dir);
+    assert.deepEqual([refused.exit, steps(refused.stdout)], [1, ["FAIL permissions"]]);
+    const allowed = await check(dir, ["--allow", "Process", "--ignore", "stderr"]);
+    assert.equal(allowed.exit, 0, allowed.stdout + allowed.stderr);
+    assert.match(allowed.stdout, /^ok   permissions\nwarn --allow Process: [^]*\nwarn the original exits 1 in c6: .*\ncheck passed\n/);
+  });
+
+  test("a changed original and a missing toolchain are exit 2", { skip: noBlood }, async () => {
+    const dir = slug();
+    rewrite(dir, "slug.mjs", "slug: empty result", "slug: changed since");
+    const drifted = await check(dir);
+    assert.deepEqual([drifted.exit, steps(drifted.stdout)], [2, PASSED.slice(0, 4)]);
+    assert.match(drifted.stderr, /no longer reproduces the trace/);
+    assert.deepEqual(await check(dir, [], { PATH: dir }), { exit: 2, stdout: NOTE, stderr: "bloodify: cannot run blood: ENOENT\n" });
+  });
+
+  test("usage errors exit 2, and --held-out is one", async () => {
+    const dir = slug();
+    for (const [args, message] of [
+      [["trace.jsonl"], /check needs --port\n/],
+      [["--port", "port"], /exactly one trace file/],
+      [["trace.jsonl", "--port", "."], /no package.blood there/],
+      [["trace.jsonl", "--port", "port", "--held-out", "held.jsonl"], /Unknown option '--held-out'/],
+      [["trace.jsonl", "--port", "port", "--allow", "Stdio"], /--allow takes one of/],
+    ] as [string[], RegExp][]) {
+      const r = await bloodify(dir, ["check", ...args]);
       assert.deepEqual([r.exit, r.stdout], [2, NOTE], args.join(" "));
       assert.match(r.stderr, message);
     }

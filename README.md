@@ -6,7 +6,7 @@ Port existing programs to the [Blood language](https://blood-lang.org) piece by 
 2. **Replay** the same inputs against the Blood port.
 3. **Gate** on any difference.
 
-Early preview: `doctor`, `record`, `replay` and `gate` work, for command-line programs only. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
+Early preview: `doctor`, `record`, `replay`, `check` and `gate` work, for command-line programs only. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -35,7 +35,7 @@ Add the `export` line to your shell profile to keep it. To update, run `git fetc
 npm install -g bloodify
 ```
 
-The same commands for Node 22.18 or newer, for anyone who prefers npm or when a new Blood release breaks the main version. `doctor` and `gate` need Blood 0.0.30 and Clang 16 or newer in this version too. The examples and the starter port are not in the package, so clone the repository for those.
+The same commands for Node 22.18 or newer, for anyone who prefers npm or when a new Blood release breaks the main version. `doctor`, `check` and `gate` need Blood 0.0.30 and Clang 16 or newer in this version too. The examples and the starter port are not in the package, so clone the repository for those.
 
 To run it from a clone, use `node node/src/cli.ts` in place of `bloodify`.
 
@@ -54,6 +54,35 @@ bloodify gate trace.jsonl --port port --held-out held.jsonl
 None of these commands check file or network side effects.
 
 [`examples/envcheck`](examples/envcheck) is a larger port that reads files. It compares the keys of `.env` and `.env.example`.
+
+[`examples/semsort`](examples/semsort) sorts version numbers. An agent ported it with the [skill](#let-an-agent-port-it).
+
+## Check while you port
+
+`check` runs every step of `gate` except the held-out one, so whoever writes the port can run it as often as needed:
+
+```sh
+bloodify check trace.jsonl --port port
+```
+
+It takes the same `--ignore stderr` and `--allow`, and has the same exit codes. A port that hard-codes the recorded outputs passes `check`, so run [`gate`](#held-out-inputs) before you trust a port.
+
+`check` is not in release 0.1.0. Until the next release, leave out `--branch v0.1.0` when you clone, and build from `main`.
+
+## Let an agent port it
+
+[`skills/bloodify`](skills/bloodify/SKILL.md) is a skill that takes a coding agent through a port, from writing inputs until `check` passes. Then it hands over to you, because only you should have the held-out inputs for `gate`.
+
+To install it for Claude Code, copy the folder from a clone of `main`, for all your projects:
+
+```sh
+mkdir -p ~/.claude/skills
+cp -r bloodify/skills/bloodify ~/.claude/skills/
+```
+
+For one project, copy it to `.claude/skills/` in that project instead. Then ask the agent to port your program to Blood, or type `/bloodify`. The agent needs `bloodify` and `blood` on its `PATH`.
+
+Keep your held-out inputs out of the folders where the agent works.
 
 ## Known limits
 
@@ -107,7 +136,7 @@ A port could pass by running the original program, or by reading files it should
 
 Every package in the port's workspace must follow these rules, because `blood test` runs all their tests. Blood reports `caps: []` and no `caps` alike, so a package that needs nothing must still list one, such as `.Stdio`.
 
-If the original really needs more, whoever runs `gate` allows it with `--allow Fs`, `Net`, `Process`, `Db` or `Ffi` (repeat it for several). The port must still declare it in `package.blood`. The porting agent writes that file, so it cannot grant itself an exception.
+If the original really needs more, whoever runs `gate` or `check` allows it with `--allow Fs`, `Net`, `Process`, `Db` or `Ffi` (repeat it for several). The port must still declare it in `package.blood`. The porting agent writes that file, so it cannot grant itself an exception.
 
 `gate` cannot tell how a port uses what you allow, so review the port before you trust a pass: its `needs`, and `provide` in `main`, since `provide { std.sys.Host }` grants everything in `caps` without showing in `needs`. With `Process` or `Ffi` it can run the original. With `Fs` it can read the held-out file, or save the held-out inputs for a later attempt.
 

@@ -22,12 +22,12 @@ test "each permission is refused on its own, in every package of the workspace" 
         let none: Vec<str> = []
         assert judge_fields(fine, fine, none)? == ""
         for (fields, reason, allow) in [
-            ("caps: [.Fs]", "caps has .Fs. If the original needs it, run gate with --allow Fs", "Fs"),
-            ("caps: [.Net]", "caps has .Net. If the original needs it, run gate with --allow Net", "Net"),
-            ("caps: [.Process]", "caps has .Process. If the original needs it, run gate with --allow Process", "Process"),
-            ("caps: [.Db]", "caps has .Db. If the original needs it, run gate with --allow Db", "Db"),
-            ("caps: [.Env], ffi: Ffi {}", "ffi lets it call C code. If the original needs it, run gate with --allow Ffi", "Ffi"),
-            ("caps: [.Env], deps: [Dep { name: \"c\", allow_ffi: true }]", "allow_ffi lets c call C code. If the original needs it, run gate with --allow Ffi", "Ffi"),
+            ("caps: [.Fs]", "caps has .Fs. If the original needs it, the user can allow it with --allow Fs", "Fs"),
+            ("caps: [.Net]", "caps has .Net. If the original needs it, the user can allow it with --allow Net", "Net"),
+            ("caps: [.Process]", "caps has .Process. If the original needs it, the user can allow it with --allow Process", "Process"),
+            ("caps: [.Db]", "caps has .Db. If the original needs it, the user can allow it with --allow Db", "Db"),
+            ("caps: [.Env], ffi: Ffi {}", "ffi lets it call C code. If the original needs it, the user can allow it with --allow Ffi", "Ffi"),
+            ("caps: [.Env], deps: [Dep { name: \"c\", allow_ffi: true }]", "allow_ffi lets c call C code. If the original needs it, the user can allow it with --allow Ffi", "Ffi"),
             ("caps: [.Env], test_caps: [.Fs]", "test_caps would let a test change the port or read files", ""),
             ("caps: []", "package.blood must list its caps, such as caps: [.Env, .Stdio]", ""),
             ("deps: []", "package.blood must list its caps, such as caps: [.Env, .Stdio]", ""),
