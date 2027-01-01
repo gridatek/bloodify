@@ -26,8 +26,8 @@ In this order. About a week. Let what we learn from real programs change this li
 | 4 | `fuzz` | Tries changed copies of the recorded inputs on the original and the port | Done |
 | | [Speed comparison](speed.md) | Times the original against the port | Measured and dropped |
 | 5 | [Single functions, JS/TS](porting-a-function.md) | Ports one function inside a running app | Done |
-| 6 | `analyze` | Ranks what to port first | 0.5 to 1 day |
-| | `worth-it` | Estimates the gain before any porting | Not estimated |
+| 6 | `analyze` | Ranks what to port first | Covered by [a page](what-to-port.md) and the skill |
+| | `worth-it` | Estimates the gain before any porting | Covered by the same page and skill |
 
 **What calling Blood from Node showed:** an app can call a port that is built for WebAssembly, without `ffi` and with `gate` as it is. Each call costs about 0.13 ms, so single functions are worth porting for Blood's checks, not for speed. [The write-up](calling-blood-from-node.md) has the other ways and the numbers.
 
@@ -36,6 +36,8 @@ In this order. About a week. Let what we learn from real programs change this li
 **Why there is no speed comparison:** it would say "mostly startup" on every case recorded so far, and a general benchmark tool can time large inputs. [The measurements](speed.md) show how.
 
 **What single functions leave open:** `gate` does not test the `.wasm` file, `fuzz` cannot change JSON arguments in a useful way, and errors of your own classes are refused. Not planned yet.
+
+**Why `analyze` and `worth-it` have no command:** both need someone to read the code and understand what it is for, which an agent with the [skill](../skills/bloodify/SKILL.md) does, and the user chooses. A command could not estimate the gain either: our ports were 2 to 13 times faster as programs and never faster as functions, and neither number predicts the next one. [What to port first](what-to-port.md) has what we know.
 
 ### Gaps found in the first real port
 

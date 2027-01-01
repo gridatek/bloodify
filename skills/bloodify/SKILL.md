@@ -1,6 +1,6 @@
 ---
 name: bloodify
-description: Port a command-line program to the Blood language with the bloodify CLI, and check the port against the original. Use when asked to port, rewrite or translate a program to Blood.
+description: Port a command-line program to the Blood language with the bloodify CLI, and check the port against the original. Use when asked to port, rewrite or translate a program to Blood, or to choose what to port.
 ---
 
 # Port a command-line program to Blood
@@ -16,13 +16,16 @@ For any input, the port must print the same stdout and stderr and exit with the 
 
 ## Steps
 
-1. **Check the tools.** `bloodify doctor` must pass, and `bloodify --help` must list `check` and `fuzz`. If not, see [Install](https://github.com/gridatek/bloodify#install). Release 0.1.0 has neither, so build from `main`.
-2. **Read the original.** List its options, exit codes and error messages, and what it reads besides arguments and stdin.
-3. **Write inputs** in `in.jsonl`, one case per line: `{"args":["--lower"],"stdin":"Hello World"}`. Cover every branch and error, plus empty input, line endings, Unicode, and bytes that are not UTF-8 (`"stdin":{"b64":"/w=="}`). A short script is easier than typing these.
-4. **Record**, in the folder where you will also run `check`:
+1. **Know what to port.**
+   - If the user has not chosen, read the code and [What to port first](https://github.com/gridatek/bloodify/blob/main/docs/what-to-port.md). Suggest up to three candidates, each with why it fits and what would not be checked. If nothing fits, say so. Then wait for the user to choose.
+   - For a single JavaScript or TypeScript function, follow [Port one function of a Node app](https://github.com/gridatek/bloodify/blob/main/docs/porting-a-function.md) instead of the steps below. The rules above still apply.
+2. **Check the tools.** `bloodify doctor` must pass, and `bloodify --help` must list `check` and `fuzz`. If not, see [Install](https://github.com/gridatek/bloodify#install). Release 0.1.0 has neither, so build from `main`.
+3. **Read the original.** List its options, exit codes and error messages, and what it reads besides arguments and stdin.
+4. **Write inputs** in `in.jsonl`, one case per line: `{"args":["--lower"],"stdin":"Hello World"}`. Cover every branch and error, plus empty input, line endings, Unicode, and bytes that are not UTF-8 (`"stdin":{"b64":"/w=="}`). A short script is easier than typing these.
+5. **Record**, in the folder where you will also run `check`:
    `bloodify record --inputs in.jsonl --out trace.jsonl -- <original command>`
    Read the recorded outputs, and add inputs for anything still untested.
-5. **Start the port.** Get only the template, because the repository also holds finished ports and the held-out inputs of its examples:
+6. **Start the port.** Get only the template, because the repository also holds finished ports and the held-out inputs of its examples:
 
    ```sh
    git clone --depth 1 --filter=blob:none --sparse https://github.com/gridatek/bloodify /tmp/bloodify-template
@@ -31,27 +34,27 @@ For any input, the port must print the same stdout and stderr and exit with the 
    ```
 
    Read [Start a port](https://github.com/gridatek/bloodify#start-a-port). Rename the package, its `entry` and the namespaces from `port` to your program's name. Keep only the `caps`, `needs` and fakes that it uses.
-6. **Port it.** Blood is new, so look things up instead of guessing:
+7. **Port it.** Blood is new, so look things up instead of guessing:
    - Read `blood guide`, then `blood guide std`, `language`, `bytes` and `traps`.
    - In `port/`, `blood map --sig 'std.*'` lists functions and `blood show std.text.trim` explains one. Look up each one that the output depends on, because the same name can behave differently. For example, Blood's `trim` removes only ASCII whitespace, and its integers have a fixed size.
    - A slice such as `s[a..b]` only borrows. Add `.clone()` to keep it, also before `.split(...)`.
    - Replace the template's tests with your own. Run `blood check` until it is clean, and only then `blood test`.
-7. **Check** until it passes: `bloodify check trace.jsonl --port port`
+8. **Check** until it passes: `bloodify check trace.jsonl --port port`
    Exit 1 means the port is wrong. Exit 2 means it could not be judged: read the message before you change anything.
-8. **Try more inputs** with `fuzz`, which changes the recorded ones and lists those where the port differs:
+9. **Try more inputs** with `fuzz`, which changes the recorded ones and lists those where the port differs:
 
    ```sh
    (cd port && blood build -o /tmp/port-build)
    bloodify fuzz trace.jsonl --runs 500 --out /tmp/differs.jsonl -- /tmp/port-build
    ```
 
-   - Exit 1: add the lines of `/tmp/differs.jsonl` to `in.jsonl`, then go back to step 4. Repeat until nothing differs.
+   - Exit 1: add the lines of `/tmp/differs.jsonl` to `in.jsonl`, then go back to step 5. Repeat until nothing differs.
    - It stays close to what you recorded. If most recorded inputs end in an error, most new ones do too, so record more valid ones first.
    - It changes only stdin. Add `--args` to change arguments too, but only if the original cannot write or delete files, or run other programs. Otherwise ask the user first.
    - It never changes files. If the original reads files, write more of them and record those.
-9. **Hand over.** `check passed` does not prove the port right. Tell the user:
-   - what you ported, and any behavior you are unsure of or did not test
-   - how many inputs `fuzz` tried, with its seed, and whether you used `--args`
-   - bugs you found in the original
-   - to write held-out inputs without showing them to you, outside your workspace, then run this in the same folder:
-     `bloodify gate trace.jsonl --port port --held-out <file>`, with any `--allow` they agreed to
+10. **Hand over.** `check passed` does not prove the port right. Tell the user:
+    - what you ported, and any behavior you are unsure of or did not test
+    - how many inputs `fuzz` tried, with its seed, and whether you used `--args`
+    - bugs you found in the original
+    - to write held-out inputs without showing them to you, outside your workspace, then run this in the same folder:
+      `bloodify gate trace.jsonl --port port --held-out <file>`, with any `--allow` they agreed to

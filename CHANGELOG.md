@@ -9,6 +9,7 @@
 - Single functions of a JavaScript or TypeScript app: `templates/function` has a file that records a function's calls and runs its port as WebAssembly, and a starter port. See [docs/porting-a-function.md](docs/porting-a-function.md).
 - Commands that read a trace list the calls that were refused while recording a function, and exit 2.
 - A new example, `examples/vary`, a web server with one function in Blood.
+- A page on [what to port first](docs/what-to-port.md), which the skill uses to suggest candidates when you have not chosen.
 - Two messages that `gate` and `check` share no longer name `gate`.
 
 ## 0.1.0
