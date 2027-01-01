@@ -1,7 +1,0 @@
-{
-  "name": "bloodify-repo",
-  "private": true,
-  "type": "module",
-  "engines": { "node": ">=22.18" },
-  "scripts": { "test": "node --test '**/*.test.ts'" }
-}
