@@ -49,7 +49,7 @@ Also in step 3: record the Node version on a few `bloodify replay` command lines
 | Timeout that keeps partial output | Our own deadline around that loop and `wait_within`, then `IoChild.abort`. A read that waits for one stream fails once the other has sent 128 MiB (`std.sys.MAX_CAPTURE_BYTES`), so no read waits. |
 | Timeout of 0 means no limit | Skip the deadline |
 | Exit code or signal | `std.sys.Exit`: `.Code`, `.Signal`, `.Unknown` |
-| Env laid over the current one | `Command.env` replaces everything, so start from `Env.vars_bytes`. **Gap:** the program is looked up in Bloodify's own `PATH`, see below. |
+| Env laid over the current one | `Command.env` replaces everything, so start from `Env.vars_bytes`. The program itself is looked up in Bloodify's own `PATH`, see below. |
 | Working directory | `Command.cwd`, empty for the current one |
 | Command that cannot start | `std.sys.IoError`, reported as `cannot run <file>: ...` with exit 2 |
 
@@ -67,7 +67,7 @@ Run on 0.0.30, Linux x86-64, next to `src/run.ts` with the same 69 commands. 62 
 - Error names match for `ENOENT`, `EACCES` and `ENOTDIR`.
 - `Command.env` can hold the full environment or only `PATH` and the `--env` names, so either answer to that open question works.
 
-Blood cannot do these two things that Node does. Nothing works around them yet:
+Blood cannot do these two things that Node does. We agreed to accept both rather than work around them, so the Blood version is not wrong here. Tests in `cli/run_tests.blood` pin them:
 
 - **Find the program in the `PATH` it is given.** `spawn_io` searches Bloodify's own `PATH`. With `--env PATH` and a different `PATH` at replay, Node runs the program from the recorded `PATH`, and Blood fails with `ENOENT` or runs another one.
 - **Run a script without a `#!` line.** Node falls back to `/bin/sh`. Blood fails with `ENOEXEC`.

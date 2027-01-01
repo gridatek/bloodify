@@ -143,3 +143,23 @@ test "a command that cannot start is a usage error" {
         }
     }
 }
+
+// The next two tests pin where we agreed to differ from Node (docs/blood-cli.md).
+
+test "the program is looked up in our own PATH, not the one it is given" {
+    provide { Programs } {
+        let env: Vec<(str, str)> = [("PATH", "/nonexistent")]
+        let out = run_case(["sh", "-c", "echo $$PATH"], Input { args: [], stdin: [] }, RunOptions { timeout_ms: LIMIT, env })?
+        assert out == Out { ended: .Exit { code: 0 }, stdout: "/nonexistent\n", stderr: "" }
+    }
+}
+
+test "a script without a #! line cannot start" {
+    provide { Programs } {
+        let message = try { let _ = run_case(["testdata/no-shebang"], Input { args: [], stdin: [] }, RunOptions { timeout_ms: LIMIT })?; "" } catch {
+            UsageError { message } => message,
+            _ => ?,
+        }
+        assert message == "cannot run testdata/no-shebang: ENOEXEC"
+    }
+}
