@@ -37,8 +37,8 @@ export function excess(port: string, allow: string[], options: RunOptions): { de
   const graph = blood(port, "pkg", "graph");
   if (graph.fault) return { detail: graph.fault, fault: true };
   const { root, members }: { root: string; members: Member[] } = graph.json ?? {};
-  const named = (m: Member) => typeof m?.name === "string" && typeof m.dir === "string";
-  if (typeof root !== "string" || !Array.isArray(members) || !members.every(named)) throw unusable("pkg graph");
+  const named = (m: Member) => isText(m?.name) && isText(m.dir);
+  if (!isText(root) || !Array.isArray(members) || members.length === 0 || !members.every(named)) throw unusable("pkg graph");
   const folder = realpathSync.native(port);
   if (!members.some(({ dir }) => realpathSync.native(join(root, dir)) === folder)) {
     return { detail: `${port} is not a member of the workspace in ${root}`, fault: false };
@@ -50,7 +50,8 @@ export function excess(port: string, allow: string[], options: RunOptions): { de
     if (info.fault) return { detail: info.fault, fault: true };
     // Blood leaves ffi_deps out when there are none.
     const { caps, allow_ffi, ffi_deps = [] }: { caps: string[]; allow_ffi: boolean; ffi_deps?: string[] } = info.json ?? {};
-    if (!Array.isArray(caps) || typeof allow_ffi !== "boolean" || !Array.isArray(ffi_deps)) throw unusable(`pkg info ${name}`);
+    const usable = [caps, ffi_deps].every((list) => Array.isArray(list) && list.every(isText)) && typeof allow_ffi === "boolean";
+    if (!usable) throw unusable(`pkg info ${name}`);
 
     // Blood reports `caps: []` and no `caps` alike, and no `caps` means no limit.
     if (caps.length === 0) found.push(`${name}: package.blood must list its caps, such as caps: [.Env, .Stdio]`);
@@ -70,35 +71,43 @@ export function excess(port: string, allow: string[], options: RunOptions): { de
 
 // Blood ends a comment at \r or \n. Matching that end means that no match can start inside one.
 const SPACE = String.raw`(?:\s|//[^\r\n]*[\r\n])*`;
-const OPENING = new RegExp(String.raw`^(?:\s|#![^\r\n]*[\r\n]|//[^\r\n]*[\r\n])*Package\s*\{`);
-const EMPTY = new RegExp(String.raw`^(?:r#)?test_caps${SPACE}:${SPACE}\[${SPACE}\]`);
+const EMPTY = new RegExp(String.raw`^${SPACE}:(?:${SPACE}\()*${SPACE}\[${SPACE}\]`);
 const DUPLICATE = /: (\d+):(\d+): duplicate field `test_caps`/;
 
 /**
  * Whether a manifest that Blood accepts has a `test_caps` that is not empty. No report shows that field, and searching the
  * text for it would trip over strings and comments. So add the field once more, and let Blood say whether and where it repeats.
  */
-function grantsTests(blood: Blood, manifest: string): boolean {
+function grantsTests(blood: Blood, source: string): boolean {
+  const manifest = source.replace(/^\uFEFF/, ""); // Blood does not count a byte order mark as a column.
   const dir = mkdtempSync(join(tmpdir(), "bloodify-manifest-"));
   try {
-    const repeated = (fields: string): { text: string; at: RegExpExecArray | null } => {
-      const text = manifest.replace(OPENING, (opening) => `${opening} ${fields}\n`);
+    const repeated = (text: string): RegExpExecArray | null => {
       writeFileSync(join(dir, "package.blood"), text);
-      return { text, at: DUPLICATE.exec(blood(dir, "pkg", "graph").fault) };
+      return DUPLICATE.exec(blood(dir, "pkg", "graph").fault);
     };
-    const { text, at } = repeated("test_caps: [],");
-    if (at) {
+    // The package opens at the first brace where Blood sees two added fields. An earlier one is in a comment, and adding
+    // no newline keeps the addition in there too.
+    for (let at = manifest.indexOf("{"); at >= 0; at = manifest.indexOf("{", at + 1)) {
+      const add = (fields: string) => `${manifest.slice(0, at + 1)}${fields}${manifest.slice(at + 1)}`;
+      if (!repeated(add("test_caps: [], test_caps: [],"))) continue;
+      const text = add("test_caps: [],");
+      const found = repeated(text);
+      if (!found) return false;
+      const [, line, column] = found;
+      const [first = "", ...rest] = text.split("\n").slice(Number(line) - 1);
       // Blood counts columns in code points.
-      const [first = "", ...rest] = text.split("\n").slice(Number(at[1]) - 1);
-      return !EMPTY.test([[...first].slice(Number(at[2]) - 1).join(""), ...rest].join("\n"));
+      const field = /^(?:r#)?test_caps\b(.*)$/s.exec([[...first].slice(Number(column) - 1).join(""), ...rest].join("\n"));
+      if (!field) break;
+      return !EMPTY.test(field[1]!);
     }
-    // No answer only means no test_caps if Blood does report a field that repeats.
-    if (!repeated("test_caps: [], test_caps: [],").at) throw unusable("pkg graph");
-    return false;
+    throw unusable("pkg graph");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+const isText = (value: unknown) => typeof value === "string";
 
 const unusable = (args: string) =>
   new UsageError(`blood ${args} did not answer as bloodify expects, so the port was not judged. Run bloodify doctor`);

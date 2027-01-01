@@ -89,7 +89,8 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 - `blood pkg graph --json` reports `root` and the workspace `members`. `blood pkg info NAME --json` reports `caps`, `allow_ffi` (the package's own `ffi`)
   and `ffi_deps` (dependencies with `allow_ffi: true`, left out when there are none). It prints `caps: []` and omitted `caps` alike, and leaves out `test_caps`.
 - Blood refuses a repeated field and says where it is, so `gate` adds a second `test_caps` to a copy of each manifest to find the first. `gate` checks this itself.
-- Blood exits 1 when a package is wrong, and 2 when its pinned `toolchain` is not installed. `gate` exits 2 for the latter.
+- Blood exits 1 for most errors in a package, and 2 when its pinned `toolchain` is not installed or the manifest does not start with `Package` or `Workspace`.
+  `gate` exits 2 whenever Blood does.
 - Omitted `caps` means no limit. `blood test` runs the tests of every workspace member, each under its own `caps`.
 - Exported FFI functions cannot use `fails`.
 - `provide { std.sys.Host }` in `main` grants files, programs and the other `std.sys` host services without showing in `needs`.

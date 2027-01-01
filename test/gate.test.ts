@@ -192,7 +192,8 @@ describe("gate", { concurrency: true }, () => {
     writeFileSync(join(named, "port/test_caps/package.blood"), 'Package { name: "test_caps", caps: [.Stdio] }\n');
     writeFileSync(join(named, "port/test_caps/lib.blood"), "namespace test_caps\n\npub fn one() -> u64 { 1 }\n");
     add(named, '// test_caps: [.Fs] and allow_ffi: true are not wanted\n    deps: [Dep { name: "test_caps", caps: [.Stdio] }]');
-    add(named, "test_caps: [ // none ]\n    ]");
+    add(named, "r#test_caps: ([ // none ]\n    ])");
+    rewrite(named, manifest, "Package {", "\uFEFF// { test_caps: [.Fs]\nr#Package {");
     const passed = await gate(named);
     assert.equal(passed.exit, 0, passed.stdout + passed.stderr);
 
@@ -208,6 +209,15 @@ describe("gate", { concurrency: true }, () => {
       const r = await gate(dir);
       assert.deepEqual([r.exit, steps(r.stdout)], [1, ["FAIL permissions"]], fields + r.stdout + r.stderr);
       assert.match(r.stdout, /slug: test_caps would let a test/, fields);
+    }
+    // The first comment would become a package of its own if gate broke its line.
+    for (const opening of ["r#Package {", "// { Package { test_caps: [], test_caps: [] }\nPackage {", "\uFEFFPackage { test_caps: [.Fs],"]) {
+      const dir = slug();
+      rewrite(dir, manifest, "Package {", opening);
+      if (!opening.startsWith("\uFEFF")) add(dir, "test_caps: [.Fs]");
+      const r = await gate(dir);
+      assert.deepEqual([r.exit, steps(r.stdout)], [1, ["FAIL permissions"]], opening + r.stdout + r.stderr);
+      assert.match(r.stdout, /slug: test_caps would let a test/, opening);
     }
   });
 
@@ -226,7 +236,13 @@ describe("gate", { concurrency: true }, () => {
       ["pkg graph --json", "echo null"],
       ["pkg graph --json", `echo '${members}'`],
       ["pkg info slug --json", "echo oops"],
+      ["pkg graph --json", `echo '{"root":"/","members":[]}'`],
+      ["pkg graph --json", `echo '{"root":"/","members":[{"name":"slug","dir":1}]}'`],
       ["pkg info slug --json", `echo '{"caps":["Stdio"]}'`],
+      ["pkg info slug --json", `echo '{"caps":["Stdio",1],"allow_ffi":false}'`],
+      ["pkg info slug --json", `echo '{"caps":["Stdio"],"allow_ffi":"no"}'`],
+      ["pkg info slug --json", `echo '{"caps":["Stdio"],"allow_ffi":false,"ffi_deps":[null]}'`],
+      ["pkg info slug --json", `echo '{"caps":["Stdio"],"allow_ffi":false,"ffi_deps":"c"}'`],
     ] as [string, string][]) {
       const dir = slug();
       mkdirSync(join(dir, "bin"));
