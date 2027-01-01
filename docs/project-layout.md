@@ -31,7 +31,7 @@ Do this before any Blood code is written, and while no other pull request is ope
 ## Watch out for
 
 - `test/gate.test.ts` imports the Node version's `trace.ts`. A shared test should not depend on one version, so give it a small helper of its own.
-- Without a root `package.json`, the shared `.ts` tests lose `"type": "module"`. Keep a small private one at the root, with the `test` script.
+- There is no root `package.json`. Node sees that the shared `.ts` tests are ES modules without one.
 - CI must still run every test. Compare the count before and after: it must not drop, and nothing may be skipped.
 - npm packs only what is inside `node/`, so the package needs its own README and LICENSE, and a copy of `templates/` if it ships them. Do that in the npm pull request, not here.
 
