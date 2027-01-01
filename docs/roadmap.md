@@ -15,7 +15,7 @@ This is an early preview. Blood is pre-alpha, so a new Blood version can break B
 
 ## 2. The most useful additions
 
-In this order. About a week. Let what we learn from real programs change this list.
+Done, and released in 0.2.0. [Section 3](#3-the-full-feature-set) turns the items without a command into commands.
 
 | | Feature | What it does | Rough time |
 |---|---|---|---|
@@ -41,7 +41,7 @@ In this order. About a week. Let what we learn from real programs change this li
 
 ### Gaps found in the first real port
 
-From porting [`examples/envcheck`](../examples/envcheck). Not planned yet. `check` closed two of them: it runs every `gate` step except the held-out one, and builds and replays in one command.
+From porting [`examples/envcheck`](../examples/envcheck). Step 2 of section 3 takes up the ones about files and reports. The others are not planned yet. `check` closed two of them: it runs every `gate` step except the held-out one, and builds and replays in one command.
 
 - Name or describe a case, so that a failing `c23` is easy to find
 - Show a trace in a readable form
@@ -53,19 +53,44 @@ From porting [`examples/envcheck`](../examples/envcheck). Not planned yet. `chec
 - Offer a starter port for programs that read files
 - Share the table from Blood's errors to Node's names, such as `ENOENT`
 
-## 3. Later, if users ask
+## 3. The full feature set
 
-| Feature | Rough time |
-|---|---|
-| Fixed clock and random values while recording | 1 day |
-| Single functions, Python | 1 to 2 days |
-| Recording web apps over HTTP | 3 to 5 days |
-| Single functions in other languages | About 1 day each |
-| Checking file and network side effects | Not estimated |
-| macOS testing, Windows support | Not estimated |
-| Desktop app | Not estimated |
+Next, one step at a time, in this order. Each step is one or more PRs, reviewed before the next one starts.
 
-`record` and `replay` already work on command-line programs in any language. The language work here is only for porting one function at a time.
+| Step | What you get | Rough time |
+|---|---|---|
+| 1 | Four commands, see below | 2 to 4 days |
+| 2 | Programs that depend on the time, on random values or on files | 2 to 3 days |
+| 3 | Single functions for Python | 1 to 2 days |
+| 4 | Web apps: record and replay over HTTP | 3 to 5 days |
+| 5 | Single functions in other languages, the most wanted first | About 1 day each |
+
+Command-line programs in any language can be ported today. Nobody has to wait for these steps to start.
+
+### Step 1: four commands
+
+Section 2 covered these with docs and the skill, or dropped them. They now become real commands. One short proposal for all four comes first.
+
+| Command | What it does | Rule |
+|---|---|---|
+| Porting loop | Starts the coding agent you choose, runs `check`, gives the agent the failures, and repeats until `check` passes or a round limit is reached | Never runs `gate`, and never shows the agent held-out inputs |
+| `analyze` | Ranks what to port first in a project, with reasons | Says what it could not read |
+| `worth-it` | Runs a workload you give it and estimates the gain | Says so when it cannot tell |
+| Speed comparison | Times the original against the port, without startup | Never fails a port for being slow |
+
+### Step 2: time, random values and files
+
+- A fixed clock and fixed random values while recording
+- Compare the files that the original and the port write, in a fresh copy of a folder, so that no real file changes
+- Let a port read files without writing them, if Blood can
+- A starter port for programs that read files
+- Names for cases, and only the failing ones in `replay`'s report
+
+### After that
+
+- Checking what a port sends over the network
+- macOS testing and Windows support
+- A desktop app, only if users ask
 
 ## What makes Bloodify different
 
