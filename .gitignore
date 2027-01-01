@@ -8,3 +8,4 @@ trace.jsonl
 /examples/semsort/port/semsort
 /node/dist/
 /node/LICENSE
+/examples/vary/append.wasm

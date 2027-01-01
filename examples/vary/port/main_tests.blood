@@ -1,0 +1,40 @@
+namespace vary
+
+fn names(texts: Vec<str>) -> Vec<Field> {
+    let out: Vec<Field> = []
+    for text in texts { out.push(Field { text: text.clone(), wrong: "" }) }
+    out
+}
+
+test "adds fields that are not there yet, and keeps the header as it was written" {
+    assert append("", names(["Accept"]))? == "Accept"
+    assert append("Accept,  origin", names(["ORIGIN", "Cookie", "cookie"]))? == "Accept,  origin, Cookie"
+}
+
+test "a star stands for every field" {
+    assert append("*", names(["Accept"]))? == "*"
+    assert append("Accept", names(["Origin", "*"]))? == "*"
+    assert append("Accept, *", names(["Origin"]))? == "*"
+}
+
+test "a field name is a token" {
+    for name in ["a", "X-1", "!#$%&'*+-.^_`|~"] { assert is_field_name(name) }
+    for name in ["", "a b", "a:b", "a\n", "\"", "é"] { assert !is_field_name(name) }
+}
+
+test "main writes the result, or the error that the original throws" {
+    for (input, exit, out, error) in [
+        ("[\"Accept\",\"Origin, Cookie\"]", 0u8, "\"Accept, Origin, Cookie\"", ""),
+        ("[\"Accept\",[\"Origin\"]]", 0u8, "\"Accept, Origin\"", ""),
+        ("[\"Accept\",null]", 1u8, "", "{\"name\":\"TypeError\",\"message\":\"field argument is required\"}\n"),
+        ("[\"Accept\",[7]]", 1u8, "", "{\"name\":\"TypeError\",\"message\":\"fields[i].toLowerCase is not a function\"}\n"),
+        ("[null,\"Origin\"]", 1u8, "", "{\"name\":\"TypeError\",\"message\":\"header argument is required\"}\n"),
+    ] {
+        provide { std.sys.Stdio.Capture } {
+            std.sys.Stdio.Capture.feed_text(input)
+            assert main()? == exit
+            assert std.sys.Stdio.Capture.stdout_text()? == out
+            assert std.sys.Stdio.Capture.stderr_text()? == error
+        }
+    }
+}

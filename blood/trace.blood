@@ -53,8 +53,17 @@ pub fn parse_inputs(content: str, file: str) -> Vec<Given> fails { UsageError } 
     out
 }
 
+const REFUSED_ADVICE: str = "To fix this, change the function or those calls, delete this trace and record again"
+
 pub fn parse_trace(content: str, file: str) -> Trace fails { UsageError } {
     let lines = parse_lines(content, file)?
+    let refused = ""
+    for line in lines {
+        if refused_of(line.value) is .Some(call) { refused.push("$call\n") }
+    }
+    if !refused.is_empty() {
+        fail UsageError { message: "$file: some calls were refused while recording\n$refused$REFUSED_ADVICE" }
+    }
     if lines.is_empty() { fail UsageError { message: "$file: empty trace" } }
     let .Some(header) = header_of(lines[0].value) else {
         fail UsageError { message: "${lines[0].at}: expected a v1 cli trace header" }
@@ -194,6 +203,14 @@ fn header_of(value: Json) -> Option<Header> {
     }
     let .Some(.Number { value: timeout }) = value.get("timeout_ms") else { return .None }
     .Some(Header { cmd, env, timeout_ms: positive_integer(timeout)? })
+}
+
+/// Which call `templates/function/bloodify.mjs` could not record, and why.
+fn refused_of(value: Json) -> Option<str> {
+    if !is_text(value.get("type"), "refused") { return .None }
+    let .Some(.Number { value: call }) = value.get("call") else { return .None }
+    let .Some(.Text { units: why }) = value.get("why") else { return .None }
+    .Some("call ${positive_integer(call)?}: ${utf8(why)}")
 }
 
 fn case_of(value: Json) -> Option<Case> {

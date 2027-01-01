@@ -1,0 +1,45 @@
+namespace port
+
+/// Reads the arguments of one call as a JSON list on stdin, and writes the result as JSON.
+///
+/// An error that the original throws is exit 1 and one line of JSON on stderr. Anything else that goes wrong here is a
+/// bug in the port, and `gate` fails it.
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let args = std.json.decode<Vec<std.json.Value>>(std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?)?
+    let result = try { call(args)? } catch {
+        Thrown { name, message } => {
+            std.sys.Stdio.eprintln(std.json.encode(Thrown { name, message }))
+            return 1
+        },
+        _ => ?,
+    }
+    std.sys.Stdio.write_out(result)?
+    0
+}
+
+/// An error that the original throws: its built-in class, such as `TypeError`, and its message.
+@derive(std.Json)
+pub struct Thrown { name: str, message: str }
+
+/// Calls the function with the arguments of one call, and gives its result as JSON.
+///
+/// For a struct, `@derive(std.Json)` writes the fields in their order, which must be the original's.
+fn call(args: Vec<std.json.Value>) -> str fails { Thrown, std.json.Bad } {
+    // JavaScript lets callers leave out or mix up arguments, so check each one as the original does.
+    let word = if args.len() > 0 && args[0] is .Str { value } { value.clone() } else {
+        fail Thrown { name: "TypeError", message: "word must be text" }
+    }
+    let times = if args.len() > 1 && args[1] is .Number { value } { std.json.decode<i32>(value.text)? } else { 1 }
+    std.json.encode(repeat(word, times)?)
+}
+
+/// Placeholder to replace with the port: `word` several times, with a space between.
+pub fn repeat(word: str, times: i32) -> str fails { Thrown } {
+    if times < 0 { fail Thrown { name: "RangeError", message: "times must not be negative" } }
+    let out = ""
+    for i in 0..times {
+        if i > 0 { out.push(" ") }
+        out.push(word)
+    }
+    out
+}

@@ -1,0 +1,7 @@
+Package {
+    name: "port"
+    version: "0.1.0"
+    entry: "port.main"
+    // All that a function needs, and all that the app can give it.
+    caps: [.Stdio]
+}

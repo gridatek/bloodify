@@ -1,0 +1,66 @@
+namespace port
+
+/// Blood writes the number 5.0 as `5.0`, and JavaScript writes it as `5`. Use this for every `f64` in a result:
+/// `std.json.encode(number(x))`, or a field of type `std.json.Number`.
+///
+/// Delete this file when the port returns no decimal numbers.
+pub fn number(value: f64) -> std.json.Number {
+    // JSON has no such number, and a call that returned one is never recorded.
+    assert value.is_finite()
+    std.json.Number { text: number_text(value) }
+}
+
+/// A finite number as JavaScript prints it. Blood finds the same digits, and lays them out in another way.
+fn number_text(value: f64) -> str {
+    if value == 0.0 { return "0" }
+    let shown = "$value"
+    let sign = if shown.starts_with("-") { "-" } else { "" }
+    let digits = std.bytes.Bytes.new()
+    // The value is 0.DIGITS times ten to the power of `point`.
+    let point: i64 = 0
+    let fraction = false
+    let at = sign.len()
+    while at < shown.len() && shown.byte(at) != 'e' {
+        let c = shown.byte(at)
+        at += 1
+        if c == '.' {
+            fraction = true
+        } else if c == '0' && digits.is_empty() {
+            if fraction { point -= 1 }
+        } else {
+            digits.push_byte(c)
+            if !fraction { point += 1 }
+        }
+    }
+    if at < shown.len() { point += std.num.parse_i64(shown[at + 1..]) ?? 0 }
+    let text = std.text.from_utf8_lossy(digits)
+    while text.ends_with("0") { text = text[..text.len() - 1].clone() }
+    let count = text.len().to_i64()
+    let whole = std.num.max(point, 0).to_u64()
+    if point > 21 || point < -5 {
+        let rest = if count > 1 { ".${text[1..]}" } else { "" }
+        let plus = if point > 0 { "+" } else { "" }
+        "$sign${text[..1]}${rest}e$plus${point - 1}"
+    } else if point <= 0 {
+        "${sign}0.${zeros((0 - point).to_u64())}$text"
+    } else if point >= count {
+        "$sign$text${zeros(whole - text.len())}"
+    } else {
+        "$sign${text[..whole]}.${text[whole..]}"
+    }
+}
+
+fn zeros(count: u64) -> str {
+    let out = ""
+    for _ in 0..count { out.push("0") }
+    out
+}
+
+test "writes numbers as JavaScript does" {
+    let numbers: Vec<(f64, str)> = [
+        (5.0, "5"), (-5.0, "-5"), (0.0, "0"), (0.1, "0.1"), (-1.5, "-1.5"), (0.1 + 0.2, "0.30000000000000004"),
+        (0.000001, "0.000001"), (0.0000001, "1e-7"), (1.25e-9, "1.25e-9"), (123456789012345680000.0, "123456789012345680000"),
+        (1e21, "1e+21"), (1.5e300, "1.5e+300"),
+    ]
+    for (value, want) in numbers { assert std.json.encode(number(value)) == want }
+}

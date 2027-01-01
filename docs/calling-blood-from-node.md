@@ -2,7 +2,7 @@
 
 Can a Node program call a function written in Blood? **Yes, in three ways. Use WebAssembly, with an ordinary Blood program.**
 
-This was an experiment. Nothing in the CLI changed. Checked on Blood 0.0.30, Node 22.24 and Clang 18, on Linux x86-64 only. [`examples/call-from-node`](../examples/call-from-node) is the recommended way, working.
+This was an experiment. To port a function of your own app, see [Port one function of a Node app](porting-a-function.md). Checked on Blood 0.0.30, Node 22.24 and Clang 18, on Linux x86-64 only. [`examples/call-from-node`](../examples/call-from-node) is the recommended way, working.
 
 ## Recommendation
 
@@ -95,10 +95,10 @@ Under Node's `--permission` flag, WebAssembly works as it is. Addons are refused
 
 The example's port was gated against a small JavaScript program that reads the same JSON. It passed with 6 recorded and 3 held-out cases, without `--allow`.
 
-## If single functions are built
+## Single functions
 
-- Record the function's arguments and results as JSON, and give the port a `main` that reads and writes them. `record`, `replay` and `gate` then work on it as they do today.
-- Replay the `.wasm` file as well as the native build.
+They are built this way now. See [Port one function of a Node app](porting-a-function.md).
+
 - If 0.13 ms is too slow for real users, look at the WebAssembly library next. `gate` would then need a rule that allows `ffi` only for exports, and checks that the built file imports nothing.
 
 Not tried: macOS, Windows, worker threads, and passing objects or callbacks.

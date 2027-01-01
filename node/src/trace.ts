@@ -13,10 +13,14 @@ export type Header = {
   timeout_ms: number;
 };
 export type Case = { type: "case"; id: string } & Input & { out: Output };
+/** What `templates/function/bloodify.mjs` writes for a call that a trace cannot hold. */
+type Refused = { type: "refused"; call: number; why: string };
 export type Trace = { header: Header; cases: Case[] };
 
 /** Bad arguments, files or commands. The CLI prints the message and exits 2. */
 export class UsageError extends Error {}
+
+const REFUSED_ADVICE = "To fix this, change the function or those calls, delete this trace and record again";
 
 export function encode(bytes: Buffer): Stream {
   return isUtf8(bytes) ? bytes.toString() : { b64: bytes.toString("base64") };
@@ -41,7 +45,13 @@ export function parseInputs(text: string, file: string): Input[] {
 }
 
 export function parseTrace(text: string, file: string): Trace {
-  const [first, ...rest] = parseLines(text, file);
+  const lines = parseLines(text, file);
+  const refused = lines.map((line) => line.value).filter(isRefused);
+  if (refused.length > 0) {
+    const calls = refused.map(({ call, why }) => `call ${call}: ${why}`);
+    throw new UsageError([`${file}: some calls were refused while recording`, ...calls, REFUSED_ADVICE].join("\n"));
+  }
+  const [first, ...rest] = lines;
   if (first === undefined) throw new UsageError(`${file}: empty trace`);
   const header = first.value;
   expect(isHeader(header), first.at, "a v1 cli trace header");
@@ -99,6 +109,13 @@ const isHeader = (x: unknown): x is Header =>
   isStrings(Object.values(x.env)) &&
   Number.isSafeInteger(x.timeout_ms) &&
   (x.timeout_ms as number) > 0;
+
+const isRefused = (x: unknown): x is Refused =>
+  isObject(x) &&
+  x.type === "refused" &&
+  Number.isSafeInteger(x.call) &&
+  (x.call as number) > 0 &&
+  typeof x.why === "string";
 
 const isCase = (x: unknown): x is Case =>
   isObject(x) &&
