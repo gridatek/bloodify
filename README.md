@@ -14,7 +14,7 @@ Linux and macOS only for now, and macOS is untested.
 
 ### From GitHub
 
-The main version is written in Blood. It needs Blood 0.0.30, Clang, curl and Git, and no Node. On Ubuntu, `sudo apt-get install clang curl git` covers the last three.
+The main version is written in Blood. It needs Blood 0.0.30, Clang 16 or newer, curl and Git, and no Node. On Ubuntu 24.04, `sudo apt-get install clang curl git` covers the last three. Ubuntu 22.04 installs Clang 14, which is too old, so the build fails there.
 
 ```sh
 curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.30
