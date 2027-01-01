@@ -49,11 +49,7 @@ export function gate({ trace, port, heldOut, ignoreStderr, print }: GateOptions)
       }
     }
 
-    const replayed = replay(trace, [program], { ignoreStderr });
-    const passed = step(`replay of ${count(trace.cases)}`, failures(replayed).length > 0 ? formatResults(replayed) : "");
-    warn(trace.cases);
-    if (!passed) return false;
-
+    // Comes before the port's replay, so that a wrong folder or a changed original is not blamed on the port.
     const { cmd, env, timeout_ms } = trace.header;
     const drift = replay(trace, cmd, { ignoreStderr });
     if (failures(drift).length > 0) {
@@ -61,6 +57,12 @@ export function gate({ trace, port, heldOut, ignoreStderr, print }: GateOptions)
         `the original no longer reproduces the trace. Run gate in the folder where you ran record, or record again\n${formatResults(drift)}`,
       );
     }
+
+    const replayed = replay(trace, [program], { ignoreStderr });
+    const passed = step(`replay of ${count(trace.cases)}`, failures(replayed).length > 0 ? formatResults(replayed) : "");
+    warn(trace.cases);
+    if (!passed) return false;
+
     const held = record(inputs, { cmd, env, timeout_ms });
     if (held.rejected.length > 0) {
       throw new UsageError(`the original is unusable on the held-out inputs\n${held.rejected.join("\n")}`);

@@ -30,9 +30,15 @@ None of these commands check file or network side effects.
 
 It only works if the porting agent never sees those inputs, so keep the held-out file out of the agent's workspace and run `gate` yourself or in CI. `gate` refuses a held-out file inside the port folder, but it cannot tell what else the agent can read. In `examples/slug` the file sits next to the port only because it is an example.
 
+`gate` only compares outputs, so it cannot detect a port that runs the original program or reads the held-out file at run time. Before you trust a pass, review what the port can reach:
+
+- `needs` in its signatures: `std.sys.Process` starts programs, `std.sys.Fs` reads files.
+- `provide` in `main`: `provide { std.sys.Host }` grants both and does not show in `needs`.
+- `caps` and `ffi` in `package.blood`: with `caps: [.Env, .Stdio]` and no `ffi`, `blood check` refuses a port that does either.
+
 The report names the held-out cases that differ, not their values. To see those, `record` the held-out file and `replay` it against the port.
 
-Run `gate` in the folder where you ran `record`, because it runs the original again.
+Run `gate` in the folder where you ran `record`, because it runs the original again. If the original no longer reproduces the trace, `gate` exits 2.
 
 ## Tests
 

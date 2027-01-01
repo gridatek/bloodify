@@ -9,6 +9,7 @@ import type { Stream } from "../src/trace.ts";
 
 const CLI = join(import.meta.dirname, "../src/cli.ts");
 const NOTE = "note: file and network side effects are not checked\n";
+const TRIVIAL_TEST = 'namespace slug\n\ntest "proves nothing" { assert true }\n';
 const noBlood = spawnSync("blood", ["--version"]).error ? "blood is not installed" : false;
 const tmp = mkdtempSync(join(tmpdir(), "bloodify-test-"));
 after(() => rmSync(tmp, { recursive: true }));
@@ -30,8 +31,8 @@ before(async () => {
   await record(example);
 });
 
-async function record(dir: string): Promise<void> {
-  const r = await bloodify(dir, ["record", "--inputs", "in.jsonl", "--out", "trace.jsonl", "--", process.execPath, "slug.mjs"]);
+async function record(dir: string, original = "slug.mjs"): Promise<void> {
+  const r = await bloodify(dir, ["record", "--inputs", "in.jsonl", "--out", "trace.jsonl", "--", process.execPath, original]);
   assert.equal(r.exit, 0, r.stderr);
 }
 
@@ -120,8 +121,38 @@ describe("gate", { concurrency: true }, () => {
     rewrite(dir, "slug.mjs", "slug: empty result", "slug: changed since");
     const drifted = await gate(dir);
     assert.equal(drifted.exit, 2, drifted.stdout);
+    assert.deepEqual(steps(drifted.stdout), PASSED.slice(0, 3));
     assert.match(drifted.stderr, /no longer reproduces the trace.*\n(ok .*\n)+FAIL c6\n/);
     assert.ok(drifted.stdout.endsWith(NOTE));
+  });
+
+  test("gate from another folder is exit 2 when the programs read files there", { skip: noBlood }, async () => {
+    const dir = slug();
+    writeFileSync(join(dir, "greeting.txt"), "hello\n");
+    writeFileSync(
+      join(dir, "slug.mjs"),
+      'import { readFileSync } from "node:fs";\nprocess.stdout.write(readFileSync("greeting.txt"));\n',
+    );
+    writeFileSync(
+      join(dir, main),
+      `namespace slug
+
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(std.sys.Fs.read("greeting.txt")?)?
+}
+`,
+    );
+    writeFileSync(join(dir, "port/slug_tests.blood"), TRIVIAL_TEST);
+    // An absolute path, so that only the missing greeting.txt can go wrong elsewhere.
+    await record(dir, join(dir, "slug.mjs"));
+    const args = ["gate", join(dir, "trace.jsonl"), "--port", join(dir, "port"), "--held-out", join(dir, "held.jsonl")];
+
+    const here = await bloodify(dir, args);
+    assert.equal(here.exit, 0, here.stdout + here.stderr);
+    const elsewhere = await bloodify(mkdtempSync(join(tmp, "elsewhere-")), args);
+    assert.equal(elsewhere.exit, 2, elsewhere.stdout);
+    assert.deepEqual(steps(elsewhere.stdout), PASSED.slice(0, 3));
+    assert.match(elsewhere.stderr, /no longer reproduces the trace/);
   });
 
   test("a missing or broken toolchain is exit 2, not a port failure", async () => {
@@ -216,5 +247,5 @@ ${branches.join("")}    std.sys.Stdio.eprintln("slug: empty result")
 }
 `,
   );
-  writeFileSync(join(dir, "port/slug_tests.blood"), 'namespace slug\n\ntest "proves nothing" { assert true }\n');
+  writeFileSync(join(dir, "port/slug_tests.blood"), TRIVIAL_TEST);
 }
