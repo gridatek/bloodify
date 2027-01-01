@@ -6,7 +6,7 @@ Port existing programs to the [Blood language](https://blood-lang.org) piece by 
 2. **Replay** the same inputs against the Blood port.
 3. **Gate** on any difference.
 
-Early development: `doctor`, `record`, `replay` and `gate` work, for command-line programs only. The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
+Early preview: `doctor`, `record`, `replay` and `gate` work, for command-line programs only. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -20,20 +20,24 @@ The main version is written in Blood. It needs Blood 0.0.30, Clang 16 or newer, 
 curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.30
 export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 
-git clone https://github.com/gridatek/bloodify
+git clone --branch v0.1.0 https://github.com/gridatek/bloodify
 mkdir -p ~/.local/bin
 (cd bloodify/blood && blood build -o ~/.local/bin/bloodify)
 
 bloodify doctor
 ```
 
-Add the `export` line to your shell profile to keep it. To update, run `git pull` in `bloodify` and build again.
+Add the `export` line to your shell profile to keep it. To update, run `git fetch --tags` in `bloodify`, check out the new version's tag and build again.
 
 ### From npm
 
-**Not released yet.** The `bloodify` package on npm (0.0.1) is only a placeholder. It will hold the same commands for Node 22.18+, for anyone who prefers npm or when a new Blood release breaks the main version. `doctor` and `gate` need Blood in this version too.
+```sh
+npm install -g bloodify
+```
 
-Until then, run it from a clone: `node node/src/cli.ts` in place of `bloodify`.
+The same commands for Node 22.18 or newer, for anyone who prefers npm or when a new Blood release breaks the main version. `doctor` and `gate` need Blood 0.0.30 and Clang 16 or newer in this version too. The examples and the starter port are not in the package, so clone the repository for those.
+
+To run it from a clone, use `node node/src/cli.ts` in place of `bloodify`.
 
 ## Try it
 
@@ -116,7 +120,7 @@ node --test '**/*.test.ts'
 
 The second command needs Node. It tests the Node version and compares the two. Tests that need Blood are skipped when it is not installed.
 
-`cli.test.ts`, `gate.test.ts` and `slug.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set. CI runs them on both.
+`cli.test.ts`, `gate.test.ts` and `slug.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set. CI runs them on both, and on the npm package installed outside the repository.
 
 ## License
 
