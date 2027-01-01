@@ -23,9 +23,9 @@ function fakeBlood(t: TestContext, script: string): string {
 const answers = (build: string) => `
 case "$1" in --version) echo fake; exit 0 ;; esac
 here=$(basename "$PWD")
-case "$here" in good | swapped | calls-main | no-fake | export | export-fails) ;; *) exit 2 ;; esac
+case "$here" in good | swapped | calls-main | no-fake | export | export-fails | host* | libc*) ;; *) exit 2 ;; esac
 case "$1 $here" in
-  "check good" | "check export") exit 0 ;;
+  "check good" | "check export" | "check host" | "check host-caps" | "check libc") exit 0 ;;
   check*) exit 1 ;;
   "test swapped") exit 2 ;;
   test*) [ "$2" = -k ] && exit 2; echo '{"ok":true,"passed":1,"exit_code":0}'; exit 0 ;;
@@ -54,7 +54,7 @@ test("a failed build is reported with its output and skips only its own run", (t
     { name: "failure program builds", status: "fail", detail },
     { name: "an uncaught failure exits 1", status: "skip", detail: 'needs "failure program builds"' },
   ]);
-  assert.equal(checks.length, 18);
+  assert.equal(checks.length, 24);
 });
 
 test("a probe that times out is reported with its output and skips only its own run", (t) => {
@@ -64,7 +64,7 @@ test("a probe that times out is reported with its output and skips only its own 
     { name: "trap program builds", status: "fail", detail: "timed out after 2000 ms\nlinking" },
     { name: "a trap exits 101", status: "skip", detail: 'needs "trap program builds"' },
   ]);
-  assert.equal(checks.length, 18);
+  assert.equal(checks.length, 24);
 });
 
 test("a build that succeeds but writes no program fails the run, not the report", (t) => {
@@ -90,8 +90,24 @@ test("a toolchain that behaves differently fails the checks it breaks", (t) => {
     ["fail", "a trap exits 101"],
     ["fail", "an uncaught failure exits 1"],
     ["fail", "an export with `fails` is rejected"],
+    ["fail", "`caps` without .Fs refuses Host's files"],
+    ["fail", "`caps` without .Process refuses Host's programs"],
+    ["fail", "Libc without `ffi` is rejected"],
   ]);
   assert.equal(checks[0]!.detail, "expected exit 2, got 0\nfake");
+});
+
+test("a toolchain that refuses Host and Libc skips the checks that depend on them", (t) => {
+  const refuse = 'case "$1 $(basename "$PWD")" in "check host"* | "check libc"*) exit 1 ;; esac\n';
+  const checks = notOk(doctor(fakeBlood(t, refuse + answers(""))));
+  assert.deepEqual(checks.map((c) => [c.status, c.name]), [
+    ["fail", "`main` can provide Host without `needs`"],
+    ["skip", "`caps` with .Fs and .Process allows Host"],
+    ["skip", "`caps` without .Fs refuses Host's files"],
+    ["skip", "`caps` without .Process refuses Host's programs"],
+    ["fail", "Libc with `ffi` compiles"],
+    ["skip", "Libc without `ffi` is rejected"],
+  ]);
 });
 
 test("the installed toolchain passes", { skip: noBlood }, () => {

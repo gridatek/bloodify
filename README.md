@@ -48,8 +48,8 @@ It only works if the porting agent never sees those inputs, so keep the held-out
 `gate` only compares outputs, so it cannot detect a port that runs the original program or reads the held-out file at run time. Before you trust a pass, review what the port can reach:
 
 - `needs` in its signatures: `std.sys.Process` starts programs, `std.sys.Fs` reads files.
-- `provide` in `main`: `provide { std.sys.Host }` grants both and does not show in `needs`.
-- `caps` and `ffi` in `package.blood`: with `caps: [.Env, .Stdio]` and no `ffi`, `blood check` refuses a port that does either.
+- `provide` in `main`: `provide { std.sys.Host }` grants both and does not show in `needs`. It does not grant the C library (`std.os.Libc`).
+- `caps`, `ffi` and `deps` in `package.blood`: with `caps: [.Env, .Stdio]`, no `ffi` and no dependency marked `allow_ffi: true`, `blood check` refuses a port that does either. C code ignores `caps`, so `ffi` or `allow_ffi` can do both.
 
 The report names the held-out cases that differ, not their values. To see those, `record` the held-out file and `replay` it against the port.
 
