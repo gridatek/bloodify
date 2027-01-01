@@ -4,3 +4,4 @@ node_modules/
 .env.*
 trace.jsonl
 /examples/slug/port/slug
+/examples/envcheck/port/envcheck

@@ -1,0 +1,133 @@
+namespace envcheck
+
+/// In-memory stand-ins for what `run` needs. Each `provide { Fakes }` starts them empty.
+layer Fakes = { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture }
+
+/// What a run did, named like `out` in a trace case.
+struct Out { exit: u8, stdout: str, stderr: str }
+
+/// Compare two files with these contents. Call it once per `provide`, because the fakes keep their state.
+fn check(args: Vec<str>, env: str, example: str) -> Out
+    needs { std.sys.Env, std.sys.Env.TestControl, std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl }
+    fails { std.Malformed, std.sys.IoError } {
+    std.sys.Fs.write("env", std.bytes.of_str(env))?
+    std.sys.Fs.write("example", std.bytes.of_str(example))?
+    for arg in args { std.sys.Env.Test.push_arg(arg) }
+    let exit = run()?
+    Out { exit, stdout: std.sys.Stdio.Capture.stdout_text()?, stderr: std.sys.Stdio.Capture.stderr_text()? }
+}
+
+/// What `--strict` reports against an empty example, which is every key in `env`, or the error.
+fn keys_of(env: str) -> str fails { std.Malformed, std.sys.IoError } {
+    provide { Fakes } {
+        let out = check(["--strict", "env", "example"], env, "")?
+        "${out.stdout.replace("extra: ", "").replace("\n", " ")}${out.stderr}"
+    }
+}
+
+test "files with the same keys match, whatever the values" {
+    provide { Fakes } {
+        let out = check(["--strict", "env", "example"], "A=fake\nB=\n", "B=x\nA=\n")?
+        assert out.exit == 0
+        assert out.stdout == ""
+        assert out.stderr == ""
+    }
+}
+
+test "reports missing keys only, in the order of the example" {
+    provide { Fakes } {
+        let out = check(["env", "example"], "B=fake\nEXTRA=fake\n", "C=\nB=\nA=\n")?
+        assert out.exit == 1
+        assert out.stdout == "missing: C\nmissing: A\n"
+        assert out.stderr == ""
+    }
+}
+
+test "--strict reports extra keys too, wherever it stands" {
+    provide { Fakes } {
+        let out = check(["env", "example", "--strict"], "Z=fake\nY=fake\n", "A=\n")?
+        assert out.exit == 1
+        assert out.stdout == "missing: A\nextra: Z\nextra: Y\n"
+    }
+}
+
+test "extra keys alone pass without --strict" {
+    provide { Fakes } {
+        let out = check(["env", "example"], "A=fake\nB=fake\n", "A=\n")?
+        assert out.exit == 0
+        assert out.stdout == ""
+    }
+}
+
+test "wrong arguments are a usage error" {
+    let bad: Vec<Vec<str>> = [[], ["env"], ["env", "example", "env"], ["--lax", "env", "example"], ["-", "example"]]
+    for args in bad {
+        provide { Fakes } {
+            let out = check(args, "", "")?
+            assert out.exit == 2
+            assert out.stdout == ""
+            assert out.stderr == "$USAGE\n"
+        }
+    }
+}
+
+test "a file that cannot be read is an error" {
+    provide { Fakes } {
+        let out = check(["env", "gone"], "A=fake\n", "")?
+        assert out.exit == 2
+        assert out.stdout == ""
+        assert out.stderr == "envcheck: cannot read gone: ENOENT\n"
+    }
+}
+
+test "skips comments and blank lines" {
+    assert keys_of("# A=1\n\n \t\n  # B=2\n\tC \t= fake#x\n")? == "C "
+}
+
+test "accepts export, which can also be a key" {
+    assert keys_of("export A=1\n  export \t B=2\nexported=3\n")? == "A B exported "
+    assert keys_of("export=1\n")? == "export "
+    assert keys_of("export =1\n")? == "export "
+    assert keys_of("export export=1\n")? == "export "
+    assert keys_of("export\n")? == "envcheck: env:1: expected KEY=value\n"
+    assert keys_of("export A\n")? == "envcheck: env:1: expected KEY=value\n"
+}
+
+test "lines end with LF, CRLF or CR" {
+    assert keys_of("A=1\r\nB=\"1\r\n2\"\r\n\r\nC=3\r\n")? == "A B C "
+    assert keys_of("A=1\rB=2\r\r\nC=3")? == "A B C "
+    assert keys_of("A=1\r\n\r\n\rbad")? == "envcheck: env:4: expected KEY=value\n"
+}
+
+test "skips a byte order mark" {
+    assert keys_of("\u{FEFF}A=1\n")? == "A "
+}
+
+test "counts duplicate keys once and keeps empty values" {
+    assert keys_of("B=1\nA=\nB=2\nC=\"\"\nA=3")? == "B A C "
+}
+
+test "does not read keys inside quoted values" {
+    assert keys_of("A=\"x\nHIDDEN=1\n\" # comment\nB='\nHIDDEN=\"\n'\nC=`\nHIDDEN='\n`\nD=it's\nE=5\n")? == "A B C D E "
+}
+
+test "a backslash escapes only in double quotes" {
+    assert keys_of("A=\"x\\\"\nHIDDEN=1\"\nB='x\\'\nC=3\n")? == "A B C "
+}
+
+test "errors name the line but not what is on it" {
+    assert keys_of("A=1\nfake-secret\n")? == "envcheck: env:2: expected KEY=value\n"
+    assert keys_of("A B=fake\n")? == "envcheck: env:1: expected KEY=value\n"
+    assert keys_of("=fake\n")? == "envcheck: env:1: expected KEY=value\n"
+    assert keys_of("é=fake\n")? == "envcheck: env:1: expected KEY=value\n"
+    assert keys_of("A=1\nB=\"fake\nC=3\n")? == "envcheck: env:2: the quote is never closed\n"
+    assert keys_of("A=\"fake\nB=\"fake\"\n")? == "envcheck: env:2: unexpected text after the closing quote\n"
+}
+
+test "values need not be UTF-8" {
+    provide { Fakes } {
+        std.sys.Fs.write("raw", b"A=\xFF\xFE\nB=\"\xC3\nx\"\n")?
+        let out = check(["raw", "example"], "", "A=\nB=\nC=\n")?
+        assert out.stdout == "missing: C\n"
+    }
+}

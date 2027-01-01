@@ -1,0 +1,6 @@
+Package {
+    name: "envcheck"
+    version: "0.1.0"
+    entry: "envcheck.main"
+    caps: [.Env, .Fs, .Stdio]
+}

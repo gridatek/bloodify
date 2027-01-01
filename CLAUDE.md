@@ -28,6 +28,7 @@ node/            the reference CLI, for Node: package.json
 test/            tests that any version must pass: bin cli gate slug template. bloodify.ts picks the program they run.
                  versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other
 examples/slug/   slug.mjs in.jsonl held.jsonl port/
+examples/envcheck/  compares .env with .env.example: envcheck.mjs README.md in.jsonl fixtures/ port/, without held-out inputs
 templates/port/  starter port to copy, whose tests run on in-memory fakes
 ```
 
