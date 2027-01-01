@@ -1,0 +1,179 @@
+namespace bloodify
+
+/// Arguments and stdin for one case.
+pub struct Input { args: Vec<str>, stdin: Vec<u8> }
+
+/// `env` is laid over the current environment. A `timeout_ms` of 0 means no limit, and an empty `cwd` the current one.
+pub struct RunOptions { timeout_ms: u64, env: Vec<(str, str)> = [], cwd: str = "" }
+
+@derive(std.Eq, std.Show)
+pub enum Ended {
+    Exit { code: u8 }
+    /// The program never exited by itself. The streams hold what it printed until then.
+    Fault { why: str }
+}
+
+pub struct Ran { ended: Ended, stdout: std.bytes.Bytes, stderr: std.bytes.Bytes }
+
+/// Bad arguments, files or commands. The CLI prints the message and exits 2.
+@derive(std.Show)
+pub struct UsageError { message: str }
+
+/// Run `cmd` on one case.
+pub fn run(cmd: [str], input: Input, options: RunOptions) -> Ran
+    needs { std.sys.Clock, std.sys.Env, std.sys.Process }
+    fails { UsageError } {
+    let program = if cmd.len() > 0 { cmd[0].clone() } else { "" }
+    try {
+        run_program(program, cmd, input, options)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail UsageError { message: "cannot run $program: ${error_name(kind)}" },
+    }
+}
+
+fn run_program(program: str, cmd: [str], input: Input, options: RunOptions) -> Ran
+    needs { std.sys.Clock, std.sys.Env, std.sys.Process }
+    fails { std.sys.IoError } {
+    let command = std.sys.command(program)
+    for i in 1..cmd.len() { command.args.push(cmd[i].clone()) }
+    for arg in input.args { command.args.push(arg.clone()) }
+    command.env = .Some(environment(options.env))
+    command.cwd = options.cwd.clone()
+
+    let deadline = deadline_after(options.timeout_ms)
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?
+    let stdout = std.bytes.Bytes.new()
+    let stderr = std.bytes.Bytes.new()
+    let exited = try {
+        exchange(mut child, input.stdin, mut stdout, mut stderr, deadline)?
+        child.wait_within(left(deadline)?)?
+    } catch {
+        std.sys.IoError { kind: .TimedOut, .. } => .None,
+        e => {
+            child.abort()
+            fail e
+        },
+    }
+    let .Some(exit) = exited else {
+        try { drain(mut child, mut stdout, mut stderr)? } catch {
+            e => {
+                child.abort()
+                fail e
+            },
+        }
+        child.abort()
+        return Ran { ended: .Fault { why: "timed out after ${options.timeout_ms} ms" }, stdout, stderr }
+    }
+    // Unlike `abort`, this leaves alone what the program started in the background.
+    let _ = child.close_exit()?
+    let ended: Ended = match exit {
+        .Code { code } => .Exit { code },
+        .Signal { number } => .Fault { why: "killed by ${signal_name(number)}" },
+        .Unknown => .Fault { why: "ended in an unknown way" },
+    }
+    Ran { ended, stdout, stderr }
+}
+
+/// Feed `stdin` and collect both streams until the program closes them, so that neither side waits for the other.
+///
+/// Every call here returns at once. `IoChild.write_all` loses the output so far when a timeout stops it, and a read
+/// that waits for one stream fails once the other has sent `std.sys.MAX_CAPTURE_BYTES`.
+fn exchange(
+    mut child: std.sys.IoChild, stdin: [u8], mut stdout: std.bytes.Bytes, mut stderr: std.bytes.Bytes, deadline: u64,
+) needs { std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
+    let at: u64 = 0
+    let feeding = true
+    let out_open = true
+    let err_open = true
+    while feeding || out_open || err_open {
+        let _ = left(deadline)?
+        let before = at + stdout.len() + stderr.len()
+        if feeding {
+            at += try { child.write_some(stdin[at..])? } catch {
+                // The program closed stdin without reading all of it.
+                std.sys.IoError { kind: .BrokenPipe, .. } => stdin.len() - at,
+                std.sys.IoError { kind: .WouldBlock, .. } => 0,
+                _ => ?,
+            }
+            feeding = at < stdin.len()
+            if !feeding { child.close_stdin() }
+        }
+        if out_open { out_open = read_ready(mut child, false, mut stdout)? }
+        if err_open { err_open = read_ready(mut child, true, mut stderr)? }
+        if at + stdout.len() + stderr.len() == before { std.sys.Clock.sleep(std.time.millis(1)) }
+    }
+}
+
+/// Read what is waiting on one stream, without waiting for more. False at the end of the stream.
+fn read_ready(mut child: std.sys.IoChild, from_stderr: bool, mut into: std.bytes.Bytes) -> bool fails { std.sys.IoError } {
+    try {
+        let got = if from_stderr { child.read_stderr_within(mut into, 0)? } else { child.read_stdout_within(mut into, 0)? }
+        got > 0
+    } catch {
+        std.sys.IoError { kind: .TimedOut, .. } => true,
+        _ => ?,
+    }
+}
+
+/// Read what a program that ran out of time had already printed. It may still be printing, so stop after a full pipe.
+fn drain(mut child: std.sys.IoChild, mut stdout: std.bytes.Bytes, mut stderr: std.bytes.Bytes) fails { std.sys.IoError } {
+    for _ in 0..PIPE_BYTES / std.sys.READ_CHUNK {
+        let _ = read_ready(mut child, false, mut stdout)?
+        let _ = read_ready(mut child, true, mut stderr)?
+    }
+}
+
+const NS_PER_MS: u64 = 1_000_000
+/// What a pipe holds on Linux.
+const PIPE_BYTES: u64 = 65536
+
+fn deadline_after(timeout_ms: u64) -> u64 needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    if timeout_ms == 0 || timeout_ms > (std.u64.MAX - now) / NS_PER_MS { return std.u64.MAX }
+    now + timeout_ms * NS_PER_MS
+}
+
+/// Nanoseconds until `deadline`. Fails once it has passed, because a read with no time left still returns what is ready.
+fn left(deadline: u64) -> u64 needs { std.sys.Clock } fails { std.sys.IoError } {
+    let now = std.sys.Clock.now()
+    if now >= deadline { fail std.sys.IoError { kind: .TimedOut, path: "" } }
+    deadline - now
+}
+
+/// The current environment with `changes` laid over it. Bytes that are not UTF-8 become U+FFFD, as in Node.
+fn environment(changes: [(str, str)]) -> Vec<str> needs { std.sys.Env } {
+    let values: Map<str, str> = Map.new()
+    for entry in std.sys.Env.vars_bytes() {
+        values.insert(std.text.from_utf8_lossy(entry.key), std.text.from_utf8_lossy(entry.value))
+    }
+    // A name that is already there keeps its place, as in Node.
+    for change in changes { values.insert(change.0.clone(), change.1.clone()) }
+    let out: Vec<str> = []
+    values.for_each { name, value => out.push("$name=$value") }
+    out
+}
+
+/// The name Node prints for an error.
+fn error_name(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "ENOENT",
+        .Denied => "EACCES",
+        .NotDir => "ENOTDIR",
+        .Invalid => "EINVAL",
+        .NotPermitted => "EPERM",
+        .Other { code: 7 } => "E2BIG",
+        .Other { code: 8 } => "ENOEXEC",
+        other => "$other",
+    }
+}
+
+const SIGNALS: [str; 31] = [
+    "SIGHUP", "SIGINT", "SIGQUIT", "SIGILL", "SIGTRAP", "SIGABRT", "SIGBUS", "SIGFPE", "SIGKILL", "SIGUSR1", "SIGSEGV",
+    "SIGUSR2", "SIGPIPE", "SIGALRM", "SIGTERM", "SIGSTKFLT", "SIGCHLD", "SIGCONT", "SIGSTOP", "SIGTSTP", "SIGTTIN",
+    "SIGTTOU", "SIGURG", "SIGXCPU", "SIGXFSZ", "SIGVTALRM", "SIGPROF", "SIGWINCH", "SIGIO", "SIGPWR", "SIGSYS",
+]
+
+/// The name Node prints for a Linux signal. Like Node, it has none for the real-time signals.
+fn signal_name(number: u8) -> str {
+    if number >= 1 && number <= 31 { SIGNALS[number - 1].clone() } else { "" }
+}

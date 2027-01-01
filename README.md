@@ -24,6 +24,12 @@ node ../../node/src/cli.ts gate trace.jsonl --port port --held-out held.jsonl
 
 None of these commands check file or network side effects.
 
+## The Blood version
+
+A version of Bloodify written in Blood is in progress in [`blood/`](blood). It has no commands yet, only the part that runs a program. The plan and the differences from Node are in [docs/blood-cli.md](docs/blood-cli.md).
+
+Known limit: Ctrl-C stops Bloodify but not the program it is running, which goes on in the background. The Node version stops both.
+
 ## Start a port
 
 [`templates/port`](templates/port) is a small Blood program to copy and replace. Its tests run the whole program in memory, so they touch no real files, clock, arguments or streams.
@@ -65,5 +71,5 @@ If the original really needs more, whoever runs `gate` allows it with `--allow F
 
 ## Tests
 
-Run them with `npm test`. Tests that need Blood are skipped when it is not installed.
+Run them with `npm test`. Tests that need Blood are skipped when it is not installed. The Blood version's own tests run with `blood test` in `blood/`.
 `cli.test.ts`, `gate.test.ts` and `slug.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set.

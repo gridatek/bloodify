@@ -44,25 +44,44 @@ Also in step 3: record the Node version on a few `bloodify replay` command lines
 | Behavior of `node/src/run.ts` | Blood 0.0.30 |
 |---|---|
 | Separate stdout and stderr, exact bytes | `std.sys.spawn_io` with `SpawnOptions.piped()`, read into `std.bytes.Bytes`. `Process.run` replaces bytes that are not UTF-8, so do not use it. |
-| Feed stdin without deadlock | `IoChild.write_all` drains both outputs while it writes, then `close_stdin` |
-| Program exits without reading stdin | `write_all` fails with `IoKind.BrokenPipe`: ignore it and keep reading |
-| Timeout that keeps partial output | `read_stdout_within` and `read_stderr_within` against our own deadline, then `IoChild.abort`. `Command.timeout_ns` is documented to lose partial output for `Process.run`. |
+| Feed stdin without deadlock | `IoChild.write_some`, `read_stdout_within` and `read_stderr_within` without waiting, in one loop. Not `write_all`: only `Command.timeout_ns` stops it, and that loses the output so far. |
+| Program exits without reading stdin | `write_some` fails with `IoKind.BrokenPipe`: ignore it and keep reading |
+| Timeout that keeps partial output | Our own deadline around that loop and `wait_within`, then `IoChild.abort`. A read that waits for one stream fails once the other has sent 128 MiB (`std.sys.MAX_CAPTURE_BYTES`), so no read waits. |
 | Timeout of 0 means no limit | Skip the deadline |
 | Exit code or signal | `std.sys.Exit`: `.Code`, `.Signal`, `.Unknown` |
-| Env laid over the current one | `Command.env` replaces everything, so start from the current environment |
+| Env laid over the current one | `Command.env` replaces everything, so start from `Env.vars_bytes`. The program itself is looked up in Bloodify's own `PATH`, see below. |
 | Working directory | `Command.cwd`, empty for the current one |
 | Command that cannot start | `std.sys.IoError`, reported as `cannot run <file>: ...` with exit 2 |
 
-These come from the signatures and docs in the 0.0.30 toolchain (`blood show --docs`). None of it has been run yet.
+`blood/run_tests.blood` runs all of this on 0.0.30.
+
+## Checked for `run`
+
+Run on 0.0.30, Linux x86-64, next to `node/src/run.ts` with the same 69 commands. 62 gave the same result.
+
+- The timeout fires when the program exits but its child holds stdout open, and keeps the output so far.
+- On a timeout, `abort` also kills what the program started. Node leaves it running. After a normal exit, both leave it running.
+- That own process group has a cost: Ctrl-C stops Bloodify but not the program it is running. With Node it stops both.
+- Values that are not UTF-8 can be passed on the way Node does it, with U+FFFD for the bad bytes. `Command.env` cannot pass the exact bytes.
+- Signal names match for every signal tested, 1 to 31 without the stop signals, and 34, 40 and 64. Like Node, the real-time ones have no name.
+- Error names match for `ENOENT`, `EACCES` and `ENOTDIR`.
+- `Command.env` can hold the full environment or only `PATH` and the `--env` names, so either answer to that open question works.
+
+Blood cannot do these two things that Node does. We agreed to accept both rather than work around them, so the Blood version is not wrong here. Tests in `blood/run_tests.blood` pin them:
+
+- **Find the program in the `PATH` it is given.** `spawn_io` searches Bloodify's own `PATH`. With `--env PATH` and a different `PATH` at replay, Node runs the program from the recorded `PATH`, and Blood fails with `ENOENT` or runs another one.
+- **Run a script without a `#!` line.** Node falls back to `/bin/sh`. Blood fails with `ENOEXEC`.
+
+Two smaller differences:
+
+- Node gives the program sockets, and Blood gives it pipes. Programs that open `/dev/stdin` or `/dev/stderr` by name fail under Node and work under Blood, so traces of them differ.
+- An empty command exits 2 in both, but the message differs: Node explains the argument, Blood says `cannot run : ENOENT`. The same goes for a NUL byte in an argument, where Blood says `EINVAL`.
 
 ## Check early
 
-- Does the timeout still fire when the program exits but its child holds stdout open? `node/test/run.test.ts` covers this.
-- `piped()` puts the program in its own process group and `abort` kills the group. Node kills only the program itself. Killing the group is better, so keep it and note the difference.
-- Can the environment be passed on when a value is not UTF-8? `Command.env` takes `str`.
+These belong to later steps and have not been run.
+
 - Do `std.sys.Fs` or the standard library resolve links (`realpath`) and create private temp folders? `gate` needs both. `std.test.TempDir` exists, but it is meant for tests.
-- Signal names: Node prints `SIGTERM`, `std.sys.Exit` gives a number.
-- Error names: Node prints `ENOENT`, Blood gives `IoKind.NotFound`. Map the ones that tests read.
 - JSON: key order, `\u` escapes and lone surrogates must match Node's output byte for byte.
 - `main` must turn every failure into exit 2. An uncaught one exits 1, which here means a mismatch.
 - "Differs at character N" counts UTF-16 units in Node and bytes in Blood. Pick one and test it with non-ASCII text.
