@@ -1,0 +1,145 @@
+namespace bloodify
+
+/// Real programs and clock, with an environment that holds only what a test puts in it.
+layer Programs = { std.sys.Clock.Live, std.sys.Env.Test, std.sys.SystemProcess }
+
+/// What `run` returned, with its output as text.
+@derive(std.Eq, std.Show)
+struct Out { ended: Ended, stdout: str, stderr: str }
+
+fn run_case(cmd: [str], input: Input, options: RunOptions) -> Out
+    needs { std.sys.Clock, std.sys.Env, std.sys.Process }
+    fails { UsageError, std.Malformed } {
+    let ran = run(cmd, input, options)?
+    Out { ended: ran.ended, stdout: ran.stdout.to_str()?, stderr: ran.stderr.to_str()? }
+}
+
+fn run_sh(script: str, timeout_ms: u64) -> Out
+    needs { std.sys.Clock, std.sys.Env, std.sys.Process }
+    fails { UsageError, std.Malformed } {
+    run_case(["sh", "-c", script.clone()], Input { args: [], stdin: [] }, RunOptions { timeout_ms })?
+}
+
+/// Every byte value, far past what a pipe holds.
+fn big() -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..1_000_000u64 { out.push((i % 256).to_u8()) }
+    out
+}
+
+const LIMIT: u64 = 10_000
+
+test "captures exit code, stdout and stderr, and passes args and stdin" {
+    provide { Programs } {
+        let input = Input { args: ["a", "b c"], stdin: std.bytes.of_str("in") }
+        let out = run_case(["sh", "-c", "printf '%s,' \"$$@\"; cat; printf warn >&2; exit 3", "sh"], input, RunOptions { timeout_ms: LIMIT })?
+        assert out == Out { ended: .Exit { code: 3 }, stdout: "a,b c,in", stderr: "warn" }
+    }
+}
+
+test "bytes that are not UTF-8 go in and come out unchanged, on both streams at once" {
+    provide { Programs } {
+        let ran = run(["sh", "-c", "cat; head -c 200000 /dev/zero >&2"], Input { args: [], stdin: big() }, RunOptions { timeout_ms: LIMIT })?
+        assert ran.ended == Ended.Exit { code: 0 }
+        assert ran.stdout.into_vec() == big()
+        assert ran.stderr.len() == 200000
+    }
+}
+
+test "stderr may pass what Blood buffers for it while stdout is silent" {
+    provide { Programs } {
+        let size = std.sys.MAX_CAPTURE_BYTES + 1
+        let input = Input { args: [], stdin: [] }
+        let ran = run(["sh", "-c", "head -c $size /dev/zero >&2; sleep 0.1"], input, RunOptions { timeout_ms: 30_000 })?
+        assert ran.ended == Ended.Exit { code: 0 }
+        assert ran.stdout.len() == 0
+        assert ran.stderr.len() == size
+    }
+}
+
+test "a program may ignore its stdin" {
+    provide { Programs } {
+        let out = run_case(["true"], Input { args: [], stdin: big() }, RunOptions { timeout_ms: LIMIT })?
+        assert out == Out { ended: .Exit { code: 0 }, stdout: "", stderr: "" }
+    }
+}
+
+test "env is laid over the current environment" {
+    provide { Programs } {
+        std.sys.Env.Test.set("KEEP", "kept")
+        std.sys.Env.Test.set("CHANGE", "old")
+        std.sys.Env.Test.set_bytes("BYTES", [97u8, 255u8])?
+        let env: Vec<(str, str)> = [("CHANGE", "a=b"), ("NEW", "")]
+        let out = run_case(["/usr/bin/env"], Input { args: [], stdin: [] }, RunOptions { timeout_ms: LIMIT, env })?
+        assert out.stdout == "KEEP=kept\nCHANGE=a=b\nBYTES=a\u{FFFD}\nNEW=\n"
+    }
+}
+
+test "cwd sets the working directory" {
+    provide { Programs } {
+        let out = run_case(["pwd"], Input { args: [], stdin: [] }, RunOptions { timeout_ms: LIMIT, cwd: "/usr" })?
+        assert out.stdout == "/usr\n"
+    }
+}
+
+test "a timeout is a fault that keeps what was printed" {
+    provide { Programs } {
+        let ended = Ended.Fault { why: "timed out after 300 ms" }
+        assert run_sh("echo hi; echo warn >&2; sleep 30", 300)? == Out { ended: ended.clone(), stdout: "hi\n", stderr: "warn\n" }
+        // The shell exits at once, but its child still holds stdout open.
+        assert run_sh("sleep 30 & echo hi", 300)? == Out { ended: ended.clone(), stdout: "hi\n", stderr: "" }
+        // Nothing is left to read, but the program is still running.
+        assert run_sh("exec >&- 2>&-; sleep 30", 300)? == Out { ended: ended.clone(), stdout: "", stderr: "" }
+        // It never stops printing.
+        assert run_sh("yes >&2", 300)?.ended == ended
+    }
+}
+
+test "a timeout fires while the program leaves its stdin unread" {
+    provide { Programs } {
+        let input = Input { args: [], stdin: big() }
+        let out = run_case(["sh", "-c", "echo hi; exec sleep 30"], input, RunOptions { timeout_ms: 300 })?
+        assert out == Out { ended: .Fault { why: "timed out after 300 ms" }, stdout: "hi\n", stderr: "" }
+    }
+}
+
+test "a timeout kills what the program started, and a normal exit does not" {
+    provide { Programs } {
+        let hung = run_sh("sleep 30 & echo $$!; wait", 300)?
+        // Dead once its entry is gone or it is a zombie that nobody has collected yet.
+        let gone = "for i in 1 2 3 4 5 6 7 8 9; do grep -qs '^State:.[^ZX]' /proc/${hung.stdout.trim()}/status || exit 0; sleep 0.1; done; exit 1"
+        assert run_sh(gone, LIMIT)?.ended == Ended.Exit { code: 0 }
+        let done = run_sh("sleep 30 >/dev/null 2>&1 & echo $$!", LIMIT)?
+        assert done.ended == Ended.Exit { code: 0 }
+        assert run_sh("kill ${done.stdout.trim()}", LIMIT)?.ended == Ended.Exit { code: 0 }
+    }
+}
+
+test "a timeout of 0 means no limit" {
+    provide { Programs } {
+        assert run_sh("sleep 0.2; echo hi", 0)? == Out { ended: .Exit { code: 0 }, stdout: "hi\n", stderr: "" }
+    }
+}
+
+test "signals are faults with the name Node prints" {
+    provide { Programs } {
+        let out = run_sh("echo bye >&2; kill -TERM $$$$", LIMIT)?
+        assert out == Out { ended: .Fault { why: "killed by SIGTERM" }, stdout: "", stderr: "bye\n" }
+        assert run_sh("kill -ABRT $$$$", LIMIT)?.ended == Ended.Fault { why: "killed by SIGABRT" }
+        assert run_sh("kill -40 $$$$", LIMIT)?.ended == Ended.Fault { why: "killed by " }
+    }
+}
+
+test "a command that cannot start is a usage error" {
+    provide { Programs } {
+        for (program, error) in [
+            ("bloodify-no-such-command", "ENOENT"), ("/etc/passwd", "EACCES"), ("/etc/passwd/x", "ENOTDIR"),
+        ] {
+            let message = try { let _ = run_case([program.clone()], Input { args: [], stdin: [] }, RunOptions { timeout_ms: LIMIT })?; "" } catch {
+                UsageError { message } => message,
+                _ => ?,
+            }
+            assert message == "cannot run $program: $error"
+        }
+    }
+}

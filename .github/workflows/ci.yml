@@ -30,6 +30,12 @@ jobs:
         run: |
           node ../../node/src/cli.ts record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
           node ../../node/src/cli.ts gate trace.jsonl --port port --held-out held.jsonl
+      - name: Check, lint and test the Blood CLI
+        working-directory: cli
+        run: |
+          blood check
+          blood lint
+          blood test
       - name: Test, with nothing skipped
         run: |
           node --test --test-reporter=tap '**/*.test.ts' | tee test.tap
