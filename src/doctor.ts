@@ -48,6 +48,18 @@ const EXPORT = `namespace probe
 @export("probe_id") pub fn id(x: i32) -> i32 { x }
 `;
 
+const CALLS_MAIN = `
+namespace probe.helper
+
+fn helper() { probe.trap.main() }
+`;
+
+const NO_FAKE = `
+namespace probe.nofake
+
+test "no fake" { let _ = std.sys.Fs.exists("/")? }
+`;
+
 const HOST = `namespace probe
 
 pub fn main() fails { std.sys.IoError, std.sys.Nonzero, std.Malformed } {
@@ -112,6 +124,8 @@ function probe(blood: string, timeout_ms: number, root: string): Check[] {
 
   const good = pkg("good", PROBE);
   const swapped = pkg("swapped", PROBE.replace(SIGNATURE, SWAPPED));
+  const callsMain = pkg("calls-main", PROBE + CALLS_MAIN);
+  const noFake = pkg("no-fake", PROBE + NO_FAKE);
   const ffi = ", ffi: Ffi { symbols: [] }";
   const exported = pkg("export", EXPORT, ffi);
   const failing = pkg("export-fails", EXPORT.replace("-> i32 {", "-> i32 fails { Empty } {"), ffi);
@@ -123,6 +137,8 @@ function probe(blood: string, timeout_ms: number, root: string): Check[] {
   const compiles = exits("`needs` then `fails` compiles", good, [blood, "check"], 0);
   const rejected = exits("`fails` then `needs` is rejected", swapped, [blood, "check"], 1, compiles);
   exits("a test can `provide` a fake", good, [blood, "test"], 0);
+  exits("a test without a fake for a service is rejected", noFake, [blood, "check"], 1, compiles);
+  exits("a helper that calls `main` is rejected", callsMain, [blood, "check"], 1, compiles);
   exits("test exits 2 when nothing matches", good, [blood, "test", "-k", "no such test"], 2, compiles);
   exits("test exits 2 when the code does not compile", swapped, [blood, "test"], 2, rejected);
   checks.push(jsonReport(exec(good, [blood, "test", "--json"])));

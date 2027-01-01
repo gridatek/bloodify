@@ -1,0 +1,7 @@
+Package {
+    name: "port"
+    version: "0.1.0"
+    entry: "port.main"
+    // Delete what your port does not use.
+    caps: [.Clock, .Env, .Fs, .Stdio]
+}
