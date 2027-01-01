@@ -44,13 +44,14 @@ export function summarize(results: CaseResult[]) {
 }
 
 export function formatResults(results: CaseResult[]): string {
-  const lines = results.flatMap((r) => [
-    `${r.pass ? "ok  " : "FAIL"} ${r.id}${r.fault ? `: ${r.fault}` : ""}`,
-    ...r.diffs.flatMap(formatDiff),
-  ]);
   const { total, failed } = summarize(results);
-  return [...lines, `${total} cases, ${failed} failed`].join("\n");
+  return [...results.flatMap((r) => formatResult(r, r.id)), `${total} cases, ${failed} failed`].join("\n");
 }
+
+export const formatResult = ({ pass, fault, diffs }: CaseResult, name: string): string[] => [
+  `${pass ? "ok  " : "FAIL"} ${name}${fault ? `: ${fault}` : ""}`,
+  ...diffs.flatMap(formatDiff),
+];
 
 function formatDiff(d: Diff): string[] {
   if (d.field === "exit") return [`  exit: expected ${d.expected}, got ${d.actual}`];

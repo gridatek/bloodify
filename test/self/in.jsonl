@@ -9,3 +9,5 @@
 {"args":["replay","in.jsonl","--","cat"],"stdin":""}
 {"args":["replay","cases.jsonl"],"stdin":""}
 {"args":["replay","cases.jsonl","--","sh","-c","cat; echo more"],"stdin":""}
+{"args":["fuzz","cases.jsonl","--seed","7","--runs","20","--args","--","cat"],"stdin":""}
+{"args":["fuzz","cases.jsonl","--seed","7","--runs","20","--","tr","a-z","A-Z"],"stdin":""}

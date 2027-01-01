@@ -113,6 +113,13 @@ Differences from Node:
 - **A link whose target is not valid UTF-8 is refused** with `EINVAL`, where Node follows it. `gate` then exits 2.
 - **On macOS** a signal between two programs can be missed, because its signals are only seen while something watches for them. Not run there.
 
+## Checked for `fuzz`
+
+Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once.
+
+- **The same inputs.** 4,200 inputs from six seeds and option sets, with text, emoji, lone surrogates and bytes that are not UTF-8, were the same in both versions.
+- **The same report and `--out` file**, including how each input was shortened.
+
 ## Done when
 
 - The shared tests pass against the Blood version in CI, with nothing skipped.

@@ -1,0 +1,62 @@
+namespace bloodify
+
+fn two_cases() -> Vec<Case> {
+    let out: Vec<Case> = []
+    for line in [r#"{"args":["--max"],"stdin":"v1.2\nbeta é\n"}"#, r#"{"args":["a b","-x"],"stdin":{"b64":"/wBh"}}"#] {
+        let inputs = parse_inputs(line, "in.jsonl") ?? []
+        for given in move inputs { out.push(Case { id: utf16("c"), given, out: printed(0.0, "", "") }) }
+    }
+    out
+}
+
+fn made(change_args: bool) -> str {
+    let out = ""
+    let inputs = generate(two_cases(), FuzzOptions { runs: 6, seed: 42, change_args, ignore_stderr: false })
+    for i in 0..inputs.len() { out.push("${input_line(inputs.view_of()[i].input)}\n") }
+    out
+}
+
+// node/test/fuzz.test.ts has the same lists. A seed in an old report means nothing once they change.
+test "a seed gives the same inputs as in Node" {
+    assert made(false) == r#"{"args":["--max"],"stdin":"v1.2\nbeta #é\n"}
+{"args":["--max"],"stdin":{"b64":"/wBh"}}
+{"args":["a b","-x"],"stdin":{"b64":"///vu79hIP//AGE="}}
+{"args":["--max"],"stdin":"v1.2\nbeta éé\nbeta é"}
+{"args":["a b","-x"],"stdin":{"b64":"/wBhdjEuMgo="}}
+{"args":["--max"],"stdin":{"b64":"/zkwMDcxOTkyNTQ3NDA5OTNh/zkwMDcxOTkyNTQ3NDA5OTM="}}
+"#
+    assert made(true) == r#"{"args":["--max"],"stdin":"v1.2\nv1.2\nbeta é\n"}
+{"args":["a b","-x"],"stdin":{"b64":"/wBhYmV0YSDDqQo="}}
+{"args":["a b","-x"],"stdin":{"b64":"/wBhYQD/"}}
+{"args":["a b","-x"],"stdin":{"b64":"/wAAQQ=="}}
+{"args":["a b","--x"],"stdin":{"b64":"/wBB"}}
+{"args":["a b","-x"],"stdin":"v1.2\n01 é\n"}
+"#
+}
+
+/// The report after recording `original` on `stdin` and fuzzing `port`.
+fn fuzz_sh(original: str, port: str, stdin: str, ignore_stderr: bool) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let given: Vec<Given> = [Given { args: .List { items: [] }, stdin: text(stdin) }]
+    let recording = record(given, Header { cmd: ["sh", "-c", original.clone()], env: [], timeout_ms: LIMIT })?
+    format_fuzzed(fuzz(recording.trace, ["sh", "-c", port.clone()], FuzzOptions { runs: 12, seed: 1, change_args: false, ignore_stderr })?)
+}
+
+test "differing inputs are shortened, and listed once" {
+    provide { Programs } {
+        let report = fuzz_sh("cat", "tr b x", "one\ntwo b\nthree\n", false)?
+        assert report.starts_with("FAIL {\"args\":[],\"stdin\":\"b\"}\n  stdout: differs at character 0\n    expected \"b\"\n    got      \"x\"\n")
+        assert report.contains("note: some of them shortened to the same input")
+    }
+}
+
+test "unusable inputs are skipped, and ignored stdin is pointed out" {
+    provide { Programs } {
+        let original = "x=$$(cat); case \"$$x\" in a*) echo ok;; *) exit 101;; esac"
+        assert fuzz_sh(original, "echo ok", "a\n", false)?.contains("The first one: exits 101")
+        assert fuzz_sh("echo a", "echo a", "", false)?
+            == "12 inputs: 12 matched, 0 differed, 0 skipped\nnote: the original did the same whatever was on stdin, so this tested little. See --args"
+        assert fuzz_sh("cat", "cat; echo warn >&2", "a", true)? == "12 inputs: 12 matched, 0 differed, 0 skipped"
+    }
+}

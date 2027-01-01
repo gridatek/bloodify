@@ -3,6 +3,7 @@
 ## Not released yet
 
 - `check` runs every step of `gate` except the held-out one, for use while porting.
+- `fuzz` tries changed copies of the recorded inputs on the original and the port, and lists the ones where they differ.
 - A skill in `skills/bloodify` that takes a coding agent through a port.
 - A new example, `examples/semsort`, ported by an agent with that skill.
 - Two messages that `gate` and `check` share no longer name `gate`.

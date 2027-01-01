@@ -83,6 +83,42 @@ test("record writes nothing when a case is unstable", () => {
   assert.equal(existsSync(join(cwd, "unstable.jsonl")), false);
 });
 
+test("fuzz: 0 when nothing differs, 1 when something does, with the inputs in --out", () => {
+  writeFileSync(join(cwd, "words.jsonl"), '{"args":["-"],"stdin":"one b\\ntwo\\n"}\n');
+  assert.equal(bloodify(["record", "--inputs", "words.jsonl", "--out", "fuzz.jsonl", "--", "cat"]).exit, 0);
+  const fuzz = (...rest: string[]) => bloodify(["fuzz", "fuzz.jsonl", "--runs", "20", ...rest]);
+  const good = fuzz("--seed", "7", "--out", "same.jsonl", "--", "cat");
+  assert.deepEqual(good, { exit: 0, stdout: "seed 7\n20 inputs: 20 matched, 0 differed, 0 skipped\n", stderr: "" });
+  assert.equal(readFileSync(join(cwd, "same.jsonl"), "utf8"), "");
+
+  const port = ["--", "sh", "-c", "tr b x"];
+  const bad = fuzz("--out", "differs.jsonl", ...port);
+  assert.equal(bad.exit, 1);
+  assert.match(bad.stdout, /^seed \d+\nFAIL {"args":\["-"\],"stdin":"b"}\n/);
+  // What --out writes is ready to record, and the printed seed gives the same again.
+  const seed = /\d+/.exec(bad.stdout)![0];
+  assert.deepEqual(fuzz("--seed", seed, ...port), bad);
+  assert.equal(bloodify(["record", "--inputs", "differs.jsonl", "--out", "found.jsonl", "--", "cat"]).exit, 0);
+  assert.equal(bloodify(["replay", "found.jsonl", ...port]).exit, 1);
+});
+
+test("fuzz does not pass when most inputs were skipped, or when the original has changed", () => {
+  writeFileSync(join(cwd, "a.jsonl"), '{"args":[],"stdin":"a"}\n');
+  const unstable = ["--", "sh", "-c", '[ "$(cat)" = a ] && echo ok || echo $$'];
+  assert.equal(bloodify(["record", "--inputs", "a.jsonl", "--out", "skips.jsonl", ...unstable]).exit, 0);
+  const r = bloodify(["fuzz", "skips.jsonl", "--runs", "10", "--", "echo", "ok"]);
+  assert.equal(r.exit, 2);
+  assert.match(r.stdout, /\n10 inputs: 0 matched, 0 differed, 10 skipped\nnote: .* The first one: unstable stdout\n$/);
+  assert.equal(r.stderr, "bloodify: most inputs were skipped, so this is not a pass\n");
+
+  writeFileSync(join(cwd, "text"), "old");
+  assert.equal(bloodify(["record", "--inputs", "a.jsonl", "--out", "old.jsonl", "--", "cat", "text"]).exit, 0);
+  writeFileSync(join(cwd, "text"), "new");
+  const changed = bloodify(["fuzz", "old.jsonl", "--", "cat", "text"]);
+  assert.equal(changed.exit, 2);
+  assert.match(changed.stderr, /the original no longer reproduces the trace/);
+});
+
 test("usage and toolchain errors exit 2 with a message and no stack", () => {
   recordTo("ok.jsonl", "--", "echo");
   for (const [args, message] of [
@@ -99,6 +135,10 @@ test("usage and toolchain errors exit 2 with a message and no stack", () => {
     [["replay", "--", "echo"], /exactly one trace file/],
     [["replay", "in.jsonl", "--", "echo"], /in.jsonl:1: expected a v1 cli trace header/],
     [["replay", "ok.jsonl", "--ignore", "stdout", "--", "echo"], /--ignore only takes stderr/],
+    [["fuzz", "ok.jsonl"], /missing -- <cmd>/],
+    [["fuzz", "ok.jsonl", "--runs", "0", "--", "echo"], /--runs/],
+    [["fuzz", "ok.jsonl", "--seed", "0", "--", "echo"], /--seed/],
+    [["fuzz", "ok.jsonl", "--", "bloodify-no-such-command"], /cannot run/],
     [["replay", "ok.jsonl", "--", "bloodify-no-such-command"], /cannot run/],
   ] as [string[], RegExp][]) {
     const r = bloodify(args);

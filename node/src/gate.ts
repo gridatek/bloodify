@@ -61,21 +61,15 @@ export function gate({ trace, port, heldOut, ignoreStderr, allow, print }: GateO
       }
     }
 
-    // Comes before the port's replay, so that a wrong folder or a changed original is not blamed on the port.
-    const { cmd, env, timeout_ms } = trace.header;
-    const drift = replay(trace, cmd, { ignoreStderr });
-    if (failures(drift).length > 0) {
-      throw new UsageError(
-        `the original no longer reproduces the trace. Run this in the folder where you ran record, or record again\n${formatResults(drift)}`,
-      );
-    }
+    // Comes before the port's replay.
+    refuseChangedOriginal(trace, ignoreStderr);
 
     const replayed = replay(trace, [program], { ignoreStderr });
     const passed = step(`replay of ${count(trace.cases)}`, failures(replayed).length > 0 ? formatResults(replayed) : "");
     warn(trace.cases);
     if (!passed || inputs === undefined) return passed;
 
-    const held = record(inputs, { cmd, env, timeout_ms });
+    const held = record(inputs, trace.header);
     if (held.rejected.length > 0) {
       throw new UsageError(`the original is unusable on the held-out inputs\n${held.rejected.join("\n")}`);
     }
@@ -86,6 +80,15 @@ export function gate({ trace, port, heldOut, ignoreStderr, allow, print }: GateO
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** A wrong folder or a changed original must not be blamed on the port. */
+export function refuseChangedOriginal(trace: Trace, ignoreStderr: boolean): void {
+  const drift = replay(trace, trace.header.cmd, { ignoreStderr });
+  if (failures(drift).length === 0) return;
+  throw new UsageError(
+    `the original no longer reproduces the trace. Run this in the folder where you ran record, or record again\n${formatResults(drift)}`,
+  );
 }
 
 function readHeldOut(file: string, port: string, trace: Trace): Input[] {

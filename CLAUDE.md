@@ -21,9 +21,9 @@ It records what the original does, replays the same inputs against the port, and
 ## Layout
 
 ```
-blood/           the main CLI, in Blood (docs/blood-cli.md): main args json files temp trace run record replay doctor permissions gate, and *_tests.blood
+blood/           the main CLI, in Blood (docs/blood-cli.md): main args json files temp trace run record replay fuzz doctor permissions gate, and *_tests.blood
 node/            the reference CLI, for Node: package.json, README.md for npm, build.ts
-  src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts gate.ts permissions.ts
+  src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts fuzz.ts gate.ts permissions.ts
   test/          its unit tests
 test/            tests that any version must pass: bin call-from-node cli gate slug template. bloodify.ts picks the program they run.
                  versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other
@@ -43,6 +43,7 @@ In both versions, `run` spawns one case and captures its result, and diffing liv
 bloodify doctor
 bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
 bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
+bloodify fuzz   trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
 bloodify check  trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
 bloodify gate   trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
 ```
@@ -52,9 +53,13 @@ Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 
 - `record` runs every case twice and rejects unstable output and exit 101. It saves only the env vars named by `--env`.
 - `replay` compares exit code, stdout and stderr exactly. When a case fails, its text report ends with a hint that files the program reads
   may have changed. `--json`, `check` and `gate` do not print it.
+- `fuzz` changes recorded inputs, runs the original under `record`'s rules and the port under `replay`'s, and lists the inputs that differ, shortened when it can.
+  It changes only stdin. `--args` also changes arguments, which can make the original delete or overwrite files.
+- The same seed must give the same inputs in both versions. Both unit tests hold the same list, so change them together.
+- `fuzz` skips inputs that `record` would reject, and exits 2 when nothing differs but most were skipped. It says how many inputs matched, never that the port is correct.
 - `gate` stops at the first failure: permissions, `blood check`, `blood test`, a fresh build into a temp folder, the replay, then the held-out inputs.
 - `check` is `gate` without the held-out inputs, in the same code. It ends with `check passed`, never `gate passed`, and says that only `gate` tries held-out inputs.
-- Before it replays the port, `gate` checks that the original still reproduces the trace. A wrong folder or a changed original exits 2.
+- Before it runs the port on any case, `gate` checks that the original still reproduces the trace. So does `fuzz`. A wrong folder or a changed original exits 2.
 - For held-out inputs, the original runs under `record`'s rules, and the port is compared with it.
 - `gate` refuses a held-out file inside the `--port` folder (links resolved) and held-out cases that the trace already has.
 - `gate` names the held-out cases that differ, never their values. When a Blood step fails, it runs `doctor` to tell a broken toolchain from a broken port.
