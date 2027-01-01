@@ -1,0 +1,36 @@
+namespace bloodify
+
+test "JSON comes back out as Node writes it" {
+    for (given, want) in [
+        (r#" { "b" : [ 1.50 , true , null , { } ] , "a" : "x" } "#, r#"{"b":[1.5,true,null,{}],"a":"x"}"#),
+        // Whole numbers come first, and a repeated key keeps its first place.
+        (r#"{"b":1,"10":1,"9":2,"01":3,"b":4}"#, r#"{"9":2,"10":1,"b":4,"01":3}"#),
+        (r#""\b\f\n\r\t\/\\\"\u0000\u001F\u00e9\u2028""#, "\"\\b\\f\\n\\r\\t/\\\\\\\"\\u0000\\u001f\u{E9}\u{2028}\""),
+        // A pair becomes an emoji, and half a pair stays an escape.
+        (r#""\ud83d\ude00 \uD83D \ude00""#, "\"\u{1F600} \\ud83d \\ude00\""),
+    ] {
+        assert stringify(parse_json(given)?) == want
+    }
+}
+
+test "invalid JSON is refused" {
+    for given in ["", "{", "[1,]", "01", "'a'", "\"\t\"", "1 2", "\u{FEFF}1"] {
+        let refused = try { let _ = parse_json(given)?; false } catch { std.json.Bad { .. } => true }
+        assert refused
+    }
+}
+
+test "numbers are laid out as in JavaScript" {
+    let numbers: Vec<(f64, str)> = [
+        (0.0, "0"), (-0.0, "0"), (100.0, "100"), (-1.25, "-1.25"), (0.000001, "0.000001"), (1e-7, "1e-7"), (1.5e-9, "1.5e-9"),
+        (1e20, "100000000000000000000"), (1e21, "1e+21"), (123456789012345680000.0, "123456789012345680000"),
+    ]
+    for (value, want) in numbers { assert number_text(value) == want }
+}
+
+test "text is counted in UTF-16 units" {
+    let units = utf16("a\u{E9}\u{1F600}")
+    assert units.len() == 4
+    assert utf8(units) == "a\u{E9}\u{1F600}"
+    assert utf8(units[..3]) == "a\u{E9}\u{FFFD}"
+}

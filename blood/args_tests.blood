@@ -1,0 +1,24 @@
+namespace bloodify
+
+const OPTIONS: [Opt; 2] = [Opt { name: "out", takes_value: true }, Opt { name: "json", takes_value: false }]
+
+fn refusal(args: [str], allow_positionals: bool) -> str {
+    try { let _ = parse_args(args, OPTIONS, allow_positionals)?; "" } catch { UsageError { message } => message }
+}
+
+test "options, values and positionals" {
+    let parsed = parse_args(["a", "--out", "x", "--json", "--out=-y", "-", "--", "--json"], OPTIONS, true)?
+    assert parsed.all("out") == ["x", "-y"]
+    assert parsed.last("out") == Option.Some("-y")
+    assert parsed.last("json").is_some()
+    assert parsed.positionals == ["a", "-", "--json"]
+}
+
+test "the messages are Node's" {
+    assert refusal(["--nope"], false) == "Unknown option '--nope'"
+    assert refusal(["-xy"], true) == "Unknown option '-x'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"-x\""
+    assert refusal(["--out"], false) == "Option '--out <value>' argument missing"
+    assert refusal(["--json=1"], false) == "Option '--json' does not take an argument"
+    assert refusal(["--out", "--json"], false).starts_with("Option '--out' argument is ambiguous.\n")
+    assert refusal(["a"], false) == "Unexpected argument 'a'. This command does not take positional arguments"
+}

@@ -36,6 +36,20 @@ jobs:
           blood check
           blood lint
           blood test
+      - name: Run the CLI tests on the Blood version
+        run: |
+          (cd blood && blood build -o "$RUNNER_TEMP/bloodify")
+          BLOODIFY_BIN="$RUNNER_TEMP/bloodify" node --test --test-reporter=tap test/cli.test.ts | tee blood.tap || true
+          grep -qx '# skipped 0' blood.tap
+          # These wait for step 4 of docs/blood-cli.md. Any other failure fails here, and so does one of these that passes.
+          diff - <(sed -nE 's/^ *not ok [0-9]+ - //p' blood.tap) <<'EOF'
+          doctor exits 2 without a toolchain, and --help exits 0
+          EOF
+      - name: Gate the Blood version against the Node version
+        working-directory: test/self
+        run: |
+          node ../../node/src/cli.ts record --inputs in.jsonl --out trace.jsonl -- node ../../node/src/cli.ts
+          node ../../node/src/cli.ts gate trace.jsonl --port ../../blood --held-out held.jsonl --allow Fs --allow Process
       - name: Test, with nothing skipped
         run: |
           node --test --test-reporter=tap '**/*.test.ts' | tee test.tap

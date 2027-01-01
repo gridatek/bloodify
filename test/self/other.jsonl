@@ -1,0 +1,5 @@
+{"type":"header","v":1,"kind":"cli","cmd":["cat"],"env":{"BT_GREETING":"héllo 😀"},"timeout_ms":1000}
+{"type":"case","id":"upper","args":[],"stdin":"straße 日本","out":{"exit":0,"stdout":"STRASSE 日本","stderr":""}}
+{"type":"case","id":"bytes","args":[],"stdin":{"b64":"/w=="},"out":{"exit":0,"stdout":"x","stderr":""}}
+{"type":"case","id":"exit","args":[],"stdin":"","out":{"exit":3,"stdout":"","stderr":""}}
+{"type":"case","id":"quotes","args":[],"stdin":"\t\"q\"\\\u0001 ","out":{"exit":0,"stdout":"\t\"q\"\\\u0001 ","stderr":""}}

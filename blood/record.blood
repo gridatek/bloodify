@@ -1,0 +1,56 @@
+namespace bloodify
+
+pub struct Recording { trace: Trace, rejected: Vec<str> }
+
+/// Run every case twice. The trace is only usable when `rejected` is empty.
+pub fn record(inputs: [Given], header: Header) -> Recording
+    needs { std.sys.Clock, std.sys.Env, std.sys.Process }
+    fails { UsageError } {
+    // Two full passes, so that state one case leaves behind for another shows up too.
+    let first = run_all(inputs, header)?
+    let second = run_all(inputs, header)?
+    let cases: Vec<Case> = []
+    let rejected: Vec<str> = []
+    for i in 0..inputs.len() {
+        let id = "c${i + 1}"
+        match stable_output(first.view_of()[i], second.view_of()[i]) {
+            .Ok(out) => cases.push(Case {
+                id: utf16(id), given: Given { args: inputs[i].args.clone(), stdin: inputs[i].stdin.clone() }, out,
+            }),
+            .Err(rejection) => rejected.push("$id: ${rejection.why}"),
+        }
+    }
+    Recording { trace: Trace { header: header.clone(), cases }, rejected }
+}
+
+fn run_all(inputs: [Given], header: Header) -> Vec<Ran>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Process }
+    fails { UsageError } {
+    let out: Vec<Ran> = []
+    for i in 0..inputs.len() {
+        out.push(run(header.cmd, inputs[i].to_input(), RunOptions { timeout_ms: header.timeout_ms, env: header.env.clone() })?)
+    }
+    out
+}
+
+struct Rejection { why: str }
+
+/// What both runs printed, or why the case cannot be recorded.
+fn stable_output(first: Ran, second: Ran) -> Result<Output, Rejection> {
+    let code = match first.ended {
+        .Fault { why } => return .Err(Rejection { why: why.clone() }),
+        .Exit { code } => code,
+    }
+    let again = match second.ended {
+        .Fault { why } => return .Err(Rejection { why: why.clone() }),
+        .Exit { code } => code,
+    }
+    let out = output_of(code, first)
+    let unstable: Vec<str> = []
+    for d in diff(out, output_of(again, second), false) { unstable.push(d.field.clone()) }
+    if !unstable.is_empty() { return .Err(Rejection { why: "unstable ${std.text.join(unstable, ", ")}" }) }
+    if code == TRAP_EXIT {
+        return .Err(Rejection { why: "exits $TRAP_EXIT, which replay always fails as a Blood trap" })
+    }
+    .Ok(out)
+}

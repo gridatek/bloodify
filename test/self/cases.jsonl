@@ -1,0 +1,6 @@
+{"type":"header","v":1,"kind":"cli","cmd":["cat"],"env":{"BT_GREETING":"héllo 😀"},"timeout_ms":5000}
+{"type":"case","id":"same","args":[],"stdin":"plain text\n","out":{"exit":0,"stdout":"plain text\n","stderr":""}}
+{"type":"case","id":"emoji","args":[],"stdin":"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀","out":{"exit":0,"stdout":"😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😁😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀","stderr":""}}
+{"type":"case","id":"bytes","args":[],"stdin":{"b64":"/wD+"},"out":{"exit":0,"stdout":{"b64":"/wD+"},"stderr":""}}
+{"type":"case","id":"é","args":[],"stdin":"naïve café\n","out":{"exit":0,"stdout":"naïve café\n","stderr":""}}
+{"type":"case","id":"empty","args":[],"stdin":"","out":{"exit":0,"stdout":"","stderr":""}}
