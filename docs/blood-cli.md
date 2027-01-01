@@ -1,5 +1,7 @@
 # Plan: move the CLI to Blood
 
+All five steps are done. The Blood version is the main one.
+
 Rewrite `bloodify` in Blood, so that users need Blood but not Node. The Node version stays in `node/`, as the reference and as the alternative to install from npm.
 
 ## Rules
@@ -14,7 +16,7 @@ Rewrite `bloodify` in Blood, so that users need Blood but not Node. The Node ver
 | Version | From | For |
 |---|---|---|
 | Blood (main) | GitHub | Anyone who has Blood. No Node needed. |
-| Node (alternative) | npm, `bloodify` | Anyone who prefers npm, or when a Blood release breaks the main one |
+| Node (alternative) | npm, `bloodify` (not released yet) | Anyone who prefers npm, or when a Blood release breaks the main one |
 
 Both must pass the shared tests, so a new feature is not done until both have it. `gate` and `doctor` need Blood installed in either version.
 

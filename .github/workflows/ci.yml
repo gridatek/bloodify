@@ -41,6 +41,17 @@ jobs:
           (cd blood && blood build -o "$RUNNER_TEMP/bloodify")
           BLOODIFY_BIN="$RUNNER_TEMP/bloodify" node --test --test-reporter=tap test/cli.test.ts test/gate.test.ts test/slug.test.ts | tee blood.tap
           grep -qx '# skipped 0' blood.tap
+      - name: Run the built program without Node
+        working-directory: examples/slug
+        run: |
+          export PATH="$HOME/.blood/bin:/usr/bin:/bin"
+          if command -v node; then echo "Node is on the PATH, so this proves nothing"; exit 1; fi
+          "$RUNNER_TEMP/bloodify" doctor
+          # slug.mjs needs Node, so its port stands in for the original.
+          (cd port && blood build -o "$RUNNER_TEMP/slug")
+          "$RUNNER_TEMP/bloodify" record --inputs in.jsonl --out trace.jsonl -- "$RUNNER_TEMP/slug"
+          "$RUNNER_TEMP/bloodify" replay trace.jsonl -- "$RUNNER_TEMP/slug"
+          "$RUNNER_TEMP/bloodify" gate trace.jsonl --port port --held-out held.jsonl
       - name: Gate the Blood version against the Node version
         working-directory: test/self
         run: |

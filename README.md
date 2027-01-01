@@ -8,27 +8,52 @@ Port existing programs to the [Blood language](https://blood-lang.org) piece by 
 
 Early development: `doctor`, `record`, `replay` and `gate` work, for command-line programs only. The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
 
-## Try it
+## Install
 
-Needs Node 22.18+ and Blood. Linux and macOS only for now, and macOS is untested. [`examples/slug`](examples/slug) holds a small Node program and its Blood port.
+Linux and macOS only for now, and macOS is untested.
+
+### From GitHub
+
+The main version is written in Blood. It needs Blood 0.0.30, Clang, curl and Git, and no Node. On Ubuntu, `sudo apt-get install clang curl git` covers the last three.
 
 ```sh
-node node/src/cli.ts doctor
+curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.30
+export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 
-cd examples/slug
-node ../../node/src/cli.ts record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
+git clone https://github.com/gridatek/bloodify
+mkdir -p ~/.local/bin
+(cd bloodify/blood && blood build -o ~/.local/bin/bloodify)
+
+bloodify doctor
+```
+
+Add the `export` line to your shell profile to keep it. To update, run `git pull` in `bloodify` and build again.
+
+### From npm
+
+**Not released yet.** The `bloodify` package on npm (0.0.1) is only a placeholder. It will hold the same commands for Node 22.18+, for anyone who prefers npm or when a new Blood release breaks the main version. `doctor` and `gate` need Blood in this version too.
+
+Until then, run it from a clone: `node node/src/cli.ts` in place of `bloodify`.
+
+## Try it
+
+[`examples/slug`](examples/slug) holds a small Node program and its Blood port. Running the original needs Node. Bloodify itself does not.
+
+```sh
+cd bloodify/examples/slug
+bloodify record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
 (cd port && blood build -o slug)
-node ../../node/src/cli.ts replay trace.jsonl -- port/slug
-node ../../node/src/cli.ts gate trace.jsonl --port port --held-out held.jsonl
+bloodify replay trace.jsonl -- port/slug
+bloodify gate trace.jsonl --port port --held-out held.jsonl
 ```
 
 None of these commands check file or network side effects.
 
-## The Blood version
+## Known limits
 
-A version of Bloodify written in Blood is in [`blood/`](blood). It has every command and passes the same tests as the Node version. The plan and the differences from Node are in [docs/blood-cli.md](docs/blood-cli.md).
-
-Known limit: if Bloodify itself crashes (exit 101) or is killed with `kill -9`, a private `bloodify-` folder stays in the temporary folder.
+- If Bloodify itself crashes (exit 101) or is killed with `kill -9`, a private `bloodify-` folder stays in the temporary folder.
+- Stopping `gate` while Blood is working can leave Blood's own `.blood-tmp` files in the temporary folder.
+- The Blood and Node versions differ in a few rare cases, listed in [docs/blood-cli.md](docs/blood-cli.md).
 
 ## Start a port
 
@@ -71,5 +96,11 @@ If the original really needs more, whoever runs `gate` allows it with `--allow F
 
 ## Tests
 
-Run them with `node --test '**/*.test.ts'`. Tests that need Blood are skipped when it is not installed. The Blood version's own tests run with `blood test` in `blood/`.
-`cli.test.ts`, `gate.test.ts` and `slug.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set.
+```sh
+(cd blood && blood test)
+node --test '**/*.test.ts'
+```
+
+The second command needs Node. It tests the Node version and compares the two. Tests that need Blood are skipped when it is not installed.
+
+`cli.test.ts`, `gate.test.ts` and `slug.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set. CI runs them on both.
