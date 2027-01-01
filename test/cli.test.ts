@@ -2,13 +2,10 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { after, test } from "node:test";
+import { BIN, ENTRY } from "./bloodify.ts";
 
-// The program under test: BLOODIFY_BIN when it is set, the Node version otherwise.
-const [BIN, ...ENTRY]: [string, ...string[]] = process.env.BLOODIFY_BIN
-  ? [resolve(process.env.BLOODIFY_BIN)]
-  : [process.execPath, join(import.meta.dirname, "../src/cli.ts")];
 const cwd = mkdtempSync(join(tmpdir(), "bloodify-test-"));
 after(() => rmSync(cwd, { recursive: true }));
 

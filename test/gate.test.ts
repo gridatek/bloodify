@@ -2,15 +2,10 @@ import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
 import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { decode, parseTrace } from "../src/trace.ts";
-import type { Stream } from "../src/trace.ts";
+import { BIN, ENTRY } from "./bloodify.ts";
 
-// The program under test: BLOODIFY_BIN when it is set, the Node version otherwise.
-const [BIN, ...ENTRY]: [string, ...string[]] = process.env.BLOODIFY_BIN
-  ? [resolve(process.env.BLOODIFY_BIN)]
-  : [process.execPath, join(import.meta.dirname, "../src/cli.ts")];
 const NOTE = "note: file and network side effects are not checked\n";
 const TRIVIAL_TEST = 'namespace slug\n\ntest "proves nothing" { assert true }\n';
 const noBlood = spawnSync("blood", ["--version"]).error ? "blood is not installed" : false;
@@ -18,6 +13,9 @@ const tmp = mkdtempSync(join(tmpdir(), "bloodify-test-"));
 after(() => rmSync(tmp, { recursive: true }));
 
 type Result = { exit: number; stdout: string; stderr: string };
+/** What these tests read from a trace case, written out so that they need neither version's code. */
+type Stream = string | { b64: string };
+type Case = { args: string[]; stdin: Stream; out: { exit: number; stdout: Stream; stderr: Stream } };
 
 function bloodify(cwd: string, args: string[], env = {}): Promise<Result> {
   const options = { cwd, env: { ...process.env, XDG_CACHE_HOME: join(tmp, "cache"), ...env } };
@@ -387,8 +385,8 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
 /** Replace the port with one that looks each recorded case up and otherwise reports an empty result. */
 function hardCode(dir: string): void {
   const quote = (s: string) => JSON.stringify(s).replaceAll("$", "$$$$");
-  const text = (s: Stream) => decode(s).toString();
-  const { cases } = parseTrace(readFileSync(join(dir, "trace.jsonl"), "utf8"), "trace.jsonl");
+  const text = (s: Stream) => (typeof s === "string" ? s : Buffer.from(s.b64, "base64").toString());
+  const [, ...cases] = readFileSync(join(dir, "trace.jsonl"), "utf8").trimEnd().split("\n").map((line) => JSON.parse(line) as Case);
   const branches = cases.map(
     ({ args, stdin, out }) => `    if key == ${quote(`${args.join(" ")}|${text(stdin)}`)} {
         std.sys.Stdio.write_out(${quote(text(out.stdout))})?

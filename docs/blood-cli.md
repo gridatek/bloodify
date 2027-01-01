@@ -1,6 +1,6 @@
 # Plan: move the CLI to Blood
 
-Rewrite `bloodify` in Blood, so that users need Blood but not Node. The Node version stays in `src/`, as the reference and as the alternative to install from npm.
+Rewrite `bloodify` in Blood, so that users need Blood but not Node. The Node version stays in `node/`, as the reference and as the alternative to install from npm.
 
 ## Rules
 
@@ -21,10 +21,10 @@ Both must pass the shared tests, so a new feature is not done until both have it
 ## Layout
 
 ```
-cli/     Blood package "bloodify": package.blood main.blood trace.blood run.blood record.blood
+blood/   Blood package "bloodify": package.blood main.blood trace.blood run.blood record.blood
          replay.blood doctor.blood permissions.blood gate.blood, each with *_tests.blood
-src/     Node reference
-test/    test/cli.test.ts, gate.test.ts and slug.test.ts run against either version
+node/    Node reference, with its unit tests
+test/    cli.test.ts, gate.test.ts and slug.test.ts run against either version
 ```
 
 ## Steps
@@ -41,7 +41,7 @@ Also in step 3: record the Node version on a few `bloodify replay` command lines
 
 ## What `run` must do
 
-| Behavior of `src/run.ts` | Blood 0.0.30 |
+| Behavior of `node/src/run.ts` | Blood 0.0.30 |
 |---|---|
 | Separate stdout and stderr, exact bytes | `std.sys.spawn_io` with `SpawnOptions.piped()`, read into `std.bytes.Bytes`. `Process.run` replaces bytes that are not UTF-8, so do not use it. |
 | Feed stdin without deadlock | `IoChild.write_all` drains both outputs while it writes, then `close_stdin` |
@@ -57,7 +57,7 @@ These come from the signatures and docs in the 0.0.30 toolchain (`blood show --d
 
 ## Check early
 
-- Does the timeout still fire when the program exits but its child holds stdout open? `test/run.test.ts` covers this.
+- Does the timeout still fire when the program exits but its child holds stdout open? `node/test/run.test.ts` covers this.
 - `piped()` puts the program in its own process group and `abort` kills the group. Node kills only the program itself. Killing the group is better, so keep it and note the difference.
 - Can the environment be passed on when a value is not UTF-8? `Command.env` takes `str`.
 - Do `std.sys.Fs` or the standard library resolve links (`realpath`) and create private temp folders? `gate` needs both. `std.test.TempDir` exists, but it is meant for tests.

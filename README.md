@@ -13,13 +13,13 @@ Early development: `doctor`, `record`, `replay` and `gate` work, for command-lin
 Needs Node 22.18+ and Blood. Linux and macOS only for now, and macOS is untested. [`examples/slug`](examples/slug) holds a small Node program and its Blood port.
 
 ```sh
-node src/cli.ts doctor
+node node/src/cli.ts doctor
 
 cd examples/slug
-node ../../src/cli.ts record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
+node ../../node/src/cli.ts record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
 (cd port && blood build -o slug)
-node ../../src/cli.ts replay trace.jsonl -- port/slug
-node ../../src/cli.ts gate trace.jsonl --port port --held-out held.jsonl
+node ../../node/src/cli.ts replay trace.jsonl -- port/slug
+node ../../node/src/cli.ts gate trace.jsonl --port port --held-out held.jsonl
 ```
 
 None of these commands check file or network side effects.
@@ -65,5 +65,5 @@ If the original really needs more, whoever runs `gate` allows it with `--allow F
 
 ## Tests
 
-Run them with `node --test`. Tests that need Blood are skipped when it is not installed.
+Run them with `npm test`. Tests that need Blood are skipped when it is not installed.
 `cli.test.ts`, `gate.test.ts` and `slug.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set.

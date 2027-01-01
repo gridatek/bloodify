@@ -24,13 +24,13 @@ jobs:
         run: |
           curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.30
           echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
-      - run: node src/cli.ts doctor
+      - run: node node/src/cli.ts doctor
       - name: Gate the slug example
         working-directory: examples/slug
         run: |
-          node ../../src/cli.ts record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
-          node ../../src/cli.ts gate trace.jsonl --port port --held-out held.jsonl
+          node ../../node/src/cli.ts record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
+          node ../../node/src/cli.ts gate trace.jsonl --port port --held-out held.jsonl
       - name: Test, with nothing skipped
         run: |
-          node --test --test-reporter=tap | tee test.tap
+          node --test --test-reporter=tap '**/*.test.ts' | tee test.tap
           grep -qx '# skipped 0' test.tap
