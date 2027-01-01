@@ -6,8 +6,8 @@ What comes next, in order. Times are rough guesses of working time, not promises
 
 About 3 hours.
 
-- [ ] `doctor`, `permissions` and `gate` in Blood (step 4 of [blood-cli.md](blood-cli.md))
-- [ ] Make the Blood version the main one (step 5)
+- [x] `doctor`, `permissions` and `gate` in Blood (step 4 of [blood-cli.md](blood-cli.md))
+- [x] Make the Blood version the main one (step 5)
 - [ ] Port a first real program: a checker that compares `.env` with `.env.example`
 - [ ] Release on GitHub (Blood) and npm (Node)
 

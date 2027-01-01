@@ -13,15 +13,16 @@ It records what the original does, replays the same inputs against the port, and
 
 ## Stack
 
-- TypeScript run directly by Node (22.18+), no build step, no runtime dependencies.
-- Erasable TypeScript syntax only: no enums, namespaces or parameter properties.
-- Tests: `node --test '**/*.test.ts'`, and `blood test` in `blood/`. Name `*.test.ts`, because a bare `node --test` also counts `test/bloodify.ts` as a passing test. `BLOODIFY_BIN=<program>` points `cli.test.ts`, `gate.test.ts` and `slug.test.ts` at another build of the CLI.
+- **Main version: Blood**, in `blood/`. Checked on 0.0.30, no dependencies, no C code (`ffi`, `std.os.Libc`). Users build it from GitHub and need no Node.
+- **Reference: Node**, in `node/`. When the two differ, Blood is wrong unless `docs/blood-cli.md` lists the difference. A feature is done when both have it. It will be the npm package, which is not released yet.
+- The Node version is TypeScript run directly by Node (22.18+), no build step, no runtime dependencies. Erasable syntax only: no enums, namespaces or parameter properties.
+- Tests: `blood test` in `blood/`, and `node --test '**/*.test.ts'`. Name `*.test.ts`, because a bare `node --test` also counts `test/bloodify.ts` as a passing test. `BLOODIFY_BIN=<program>` points `cli.test.ts`, `gate.test.ts` and `slug.test.ts` at another build of the CLI.
 
 ## Layout
 
 ```
-blood/           the CLI in Blood (docs/blood-cli.md): main args json files temp trace run record replay doctor permissions gate, and *_tests.blood
-node/            the CLI for Node: package.json
+blood/           the main CLI, in Blood (docs/blood-cli.md): main args json files temp trace run record replay doctor permissions gate, and *_tests.blood
+node/            the reference CLI, for Node: package.json
   src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts gate.ts permissions.ts
   test/          its unit tests
 test/            tests that any version must pass: bin cli gate slug template. bloodify.ts picks the program they run.
@@ -30,7 +31,7 @@ examples/slug/   slug.mjs in.jsonl held.jsonl port/
 templates/port/  starter port to copy, whose tests run on in-memory fakes
 ```
 
-`run.ts` spawns one case and captures its result. Diffing lives in `replay.ts`.
+In both versions, `run` spawns one case and captures its result, and diffing lives in `replay`.
 
 ## CLI
 
