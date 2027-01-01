@@ -108,9 +108,15 @@ function probe(blood: string, timeout_ms: number, root: string): Check[] {
   exits("a test can `provide` a fake", good, [blood, "test"], 0);
   exits("test exits 2 when nothing matches", good, [blood, "test", "-k", "no such test"], 2, compiles);
   exits("test exits 2 when the code does not compile", swapped, [blood, "test"], 2, rejected);
-  checks.push(jsonReport(exec(good, [blood, "test", "--json"])));
+  const report = (name: string, cwd: string, args: string[], expected: (report: any) => boolean): void => {
+    checks.push(jsonReport(name, exec(cwd, [blood, ...args, "--json"]), expected));
+  };
+  report("test --json prints a report", good, ["test"], (r) => r.ok === true && r.passed === 1 && r.exit_code === 0);
   const limited = pkg("limited", PROBE, `, caps: [.Stdio]${ffi}`);
-  checks.push(infoReport(exec(limited, [blood, "pkg", "info", "probe", "--json"])));
+  report("pkg graph --json reports root and members", limited, ["pkg", "graph"], ({ root, members }) =>
+    typeof root === "string" && members.length === 1 && members[0].name === "probe" && members[0].dir === ".");
+  report("pkg info --json reports caps and ffi", limited, ["pkg", "info", "probe"], (r) =>
+    r.caps.join() === "Stdio" && r.allow_ffi === true);
 
   const trap = exits("trap program builds", good, [blood, "build", "probe.trap.main", "-o", "trap"], 0);
   exits("a trap exits 101", good, [join(good, "trap")], 101, trap);
@@ -129,27 +135,12 @@ export function problem(got: Output | Fault, want: number): string {
   return `${what}\n${text(got)}`.trim();
 }
 
-function jsonReport(got: Output | Fault): Check {
-  const name = "test --json prints a report";
+/** Blood documents none of these reports, so check the fields that bloodify reads. */
+function jsonReport(name: string, got: Output | Fault, expected: (report: any) => boolean): Check {
   const detail = problem(got, 0);
   if (detail) return { name, status: "fail", detail };
   try {
-    const report = JSON.parse(decode(got.stdout).toString());
-    if (report.ok === true && report.passed === 1 && report.exit_code === 0) return { name, status: "ok", detail: "" };
-    return { name, status: "fail", detail: `unexpected report\n${text(got)}` };
-  } catch {
-    return { name, status: "fail", detail: `not JSON\n${text(got)}` };
-  }
-}
-
-/** `gate` relies on these two fields to refuse ports that could cheat. */
-function infoReport(got: Output | Fault): Check {
-  const name = "pkg info --json reports caps and ffi";
-  const detail = problem(got, 0);
-  if (detail) return { name, status: "fail", detail };
-  try {
-    const { caps, allow_ffi } = JSON.parse(decode(got.stdout).toString());
-    if (caps?.join() === "Stdio" && allow_ffi === true) return { name, status: "ok", detail: "" };
+    if (expected(JSON.parse(decode(got.stdout).toString()))) return { name, status: "ok", detail: "" };
     return { name, status: "fail", detail: `unexpected report\n${text(got)}` };
   } catch {
     return { name, status: "fail", detail: `not JSON\n${text(got)}` };

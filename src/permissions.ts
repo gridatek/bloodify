@@ -31,7 +31,11 @@ export function excess(port: string, allow: string[], options: RunOptions): { br
 
   const graph = blood("pkg", "graph");
   if (graph.detail) return { broken: true, detail: graph.detail };
-  const { root, members }: { root: string; members: Member[] } = graph.json;
+  const { root, members }: { root: string; members: Member[] } = graph.json ?? {};
+  const named = (m: Member) => typeof m?.name === "string" && typeof m.dir === "string";
+  if (typeof root !== "string" || !Array.isArray(members) || !members.every(named)) {
+    return { broken: true, detail: "blood pkg graph does not report root and members" };
+  }
   const folder = realpathSync.native(port);
   if (!members.some(({ dir }) => realpathSync.native(join(root, dir)) === folder)) {
     return { broken: false, detail: `${port} is not a member of the workspace in ${root}` };
@@ -41,7 +45,7 @@ export function excess(port: string, allow: string[], options: RunOptions): { br
   for (const { name, dir } of members) {
     const info = blood("pkg", "info", name);
     if (info.detail) return { broken: true, detail: info.detail };
-    const { caps, allow_ffi }: { caps: string[]; allow_ffi: boolean } = info.json;
+    const { caps, allow_ffi }: { caps: string[]; allow_ffi: boolean } = info.json ?? {};
     // A renamed field must not read as "no C code".
     if (!Array.isArray(caps) || typeof allow_ffi !== "boolean") {
       return { broken: true, detail: `blood pkg info ${name} does not report caps and allow_ffi` };
@@ -57,13 +61,16 @@ export function excess(port: string, allow: string[], options: RunOptions): { br
   return { broken: false, detail: found.join("\n") };
 }
 
+/** Every mention of the field that does not turn it off. */
+const granted = (field: string) => new RegExp(`\\b${field}\\b(?!\\s*:\\s*(?:false\\b|\\[\\s*\\]))`);
+
 /** Fields that Blood's reports leave out. A comment that names one is refused too, which is the safe side. */
 function mentions(file: string, name: string, allow: string[]): string[] {
   if (!existsSync(file)) return [];
   const text = readFileSync(file, "utf8");
   const found: string[] = [];
-  if (/\btest_caps\b/.test(text)) found.push(`${name}: test_caps would let a test change the port or read files`);
-  const ffi = /\ballow_(ffi|callbacks)\b/.exec(text);
+  if (granted("test_caps").test(text)) found.push(`${name}: test_caps would let a test change the port or read files`);
+  const ffi = granted("allow_(?:ffi|callbacks)").exec(text);
   if (ffi && !allow.includes("Ffi")) found.push(`${name}: ${ffi[0]} lets a dependency call C code${hint("Ffi")}`);
   return found;
 }

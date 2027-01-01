@@ -171,6 +171,28 @@ describe("gate", { concurrency: true }, () => {
 
     const harmless = await gate(withHelper(", caps: [.Stdio]"));
     assert.equal(harmless.exit, 0, harmless.stdout + harmless.stderr);
+
+    // Turned off in one place does not excuse another.
+    const off = "allow_ffi: false, allow_callbacks: []";
+    const disabled = withHelper(", caps: [.Stdio], test_caps: [ ]");
+    rewrite(disabled, manifest, "    entry:", `    deps: [Dep { name: "helper", caps: [.Stdio], ${off} }]\n    entry:`);
+    const passed = await gate(disabled);
+    assert.equal(passed.exit, 0, passed.stdout + passed.stderr);
+    rewrite(disabled, manifest, off, "allow_ffi: true, allow_callbacks: []");
+    await refused(disabled, /slug: allow_ffi lets a dependency/);
+  });
+
+  test("a toolchain whose workspace report is missing or different is exit 2", { skip: noBlood }, async () => {
+    const real = spawnSync("sh", ["-c", "command -v blood"], { encoding: "utf8" }).stdout.trim();
+    for (const answer of ["echo 'unknown command' >&2; exit 2", "echo '{}'", "echo null", "echo '{\"root\":\"/\",\"members\":[{}]}'"]) {
+      const dir = slug();
+      mkdirSync(join(dir, "bin"));
+      writeFileSync(join(dir, "bin/blood"), `#!/bin/sh\nif [ "$1 $2" = "pkg graph" ]; then ${answer}; exit; fi\nexec "${real}" "$@"\n`);
+      chmodSync(join(dir, "bin/blood"), 0o755);
+      const r = await gate(dir, [], { PATH: `${join(dir, "bin")}:${process.env.PATH}` });
+      assert.deepEqual([r.exit, steps(r.stdout)], [2, ["FAIL permissions"]], answer + r.stdout + r.stderr);
+      assert.match(r.stderr, /toolchain itself fails bloodify doctor.*\nFAIL pkg graph --json reports/);
+    }
   });
 
   test("--ignore stderr warns about cases where the original exits 1", { skip: noBlood }, async () => {
