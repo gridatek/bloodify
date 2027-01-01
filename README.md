@@ -6,7 +6,7 @@ Port existing programs to the [Blood language](https://blood-lang.org) piece by 
 2. **Replay** the same inputs against the Blood port.
 3. **Gate** on any difference.
 
-Early development: `doctor`, `record` and `replay` work, `gate` is not built yet. The design is in [CLAUDE.md](CLAUDE.md).
+Early development: `doctor`, `record`, `replay` and `gate` work, for command-line programs only. The design is in [CLAUDE.md](CLAUDE.md).
 
 ## Try it
 
@@ -19,8 +19,27 @@ cd examples/slug
 node ../../src/cli.ts record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
 (cd port && blood build -o slug)
 node ../../src/cli.ts replay trace.jsonl -- port/slug
+node ../../src/cli.ts gate trace.jsonl --port port --held-out held.jsonl
 ```
 
-`record` and `replay` do not check file or network side effects.
+None of these commands check file or network side effects.
 
-Run the tests with `node --test`.
+## Held-out inputs
+
+`gate` runs `blood check`, `blood test`, a fresh build and the replay, then compares the port with the original on inputs that are not in the trace. That catches a port that hard-codes the recorded outputs.
+
+It only works if the porting agent never sees those inputs, so keep the held-out file out of the agent's workspace and run `gate` yourself or in CI. `gate` refuses a held-out file inside the port folder, but it cannot tell what else the agent can read. In `examples/slug` the file sits next to the port only because it is an example.
+
+`gate` only compares outputs, so it cannot detect a port that runs the original program or reads the held-out file at run time. Before you trust a pass, review what the port can reach:
+
+- `needs` in its signatures: `std.sys.Process` starts programs, `std.sys.Fs` reads files.
+- `provide` in `main`: `provide { std.sys.Host }` grants both and does not show in `needs`.
+- `caps` and `ffi` in `package.blood`: with `caps: [.Env, .Stdio]` and no `ffi`, `blood check` refuses a port that does either.
+
+The report names the held-out cases that differ, not their values. To see those, `record` the held-out file and `replay` it against the port.
+
+Run `gate` in the folder where you ran `record`, because it runs the original again. If the original no longer reproduces the trace, `gate` exits 2.
+
+## Tests
+
+Run them with `node --test`. Tests that need Blood are skipped when it is not installed.

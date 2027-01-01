@@ -36,12 +36,20 @@ bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
 bloodify gate   trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr]
 ```
 
-Exit codes: 0 pass, 1 mismatch, 2 usage or toolchain error.
+Exit codes: 0 pass, 1 mismatch or a port that fails a `gate` step, 2 usage error, broken toolchain or unusable original.
 
 - `record` runs every case twice and rejects unstable output and exit 101. It saves only the env vars named by `--env`.
 - `replay` compares exit code, stdout and stderr exactly.
-- `gate` runs `blood check`, `blood test`, a fresh build and the replay, then runs the original and the port on the held-out inputs.
+- `gate` stops at the first failure: `blood check`, `blood test`, a fresh build into a temp folder, the replay, then the held-out inputs.
+- Before it replays the port, `gate` checks that the original still reproduces the trace. A wrong folder or a changed original exits 2.
+- For held-out inputs, the original runs under `record`'s rules, and the port is compared with it.
+- `gate` refuses a held-out file inside the `--port` folder (links resolved) and held-out cases that the trace already has.
+- `gate` names the held-out cases that differ, never their values. When a Blood step fails, it runs `doctor` to tell a broken toolchain from a broken port.
+- With `--ignore stderr`, `gate` lists the cases where the original exits 1, since a crashing port can pass them.
 - `gate` output must say that file and network side effects are not checked.
+- Keep held-out files out of the porting agent's workspace. What the agent can read, it can hard-code.
+- `gate` cannot detect a port that runs the original program or reads the held-out file at run time. Review the port's `needs`,
+  and also `provide` in `main` and `caps` and `ffi` in `package.blood`, since `provide { std.sys.Host }` grants everything without showing in `needs`.
 
 ## Trace schema (JSONL)
 

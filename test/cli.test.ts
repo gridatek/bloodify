@@ -75,7 +75,6 @@ test("usage and toolchain errors exit 2 with a message and no stack", () => {
   for (const [args, message] of [
     [[], /^bloodify: usage:/],
     [["nope"], /unknown command "nope"/],
-    [["gate", "t.jsonl"], /gate is not built yet/],
     [["doctor", "--fast"], /--fast/],
     [["record", "--inputs", "in.jsonl", "--out", "x"], /missing -- <cmd>/],
     [["record", "--inputs", "in.jsonl", "--out", "x", "--"], /missing -- <cmd>/],
