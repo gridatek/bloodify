@@ -1,0 +1,84 @@
+namespace bloodify
+
+pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { UsageError } {
+    try { std.text.from_utf8_lossy(std.sys.Fs.read(path)?) } catch {
+        std.sys.IoError { kind: .IsDir, .. } => fail UsageError { message: "EISDIR: illegal operation on a directory, read" },
+        std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, open '$path'" },
+    }
+}
+
+/// Write into the file that is there, as Node does, instead of putting a new one in its place.
+pub fn write_file(path: str, content: str) needs { std.sys.Fs } fails { UsageError } {
+    let fd = try { std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, 0o666)? } catch {
+        std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, open '$path'" },
+    }
+    defer std.sys.Fs.close_quiet(move fd)
+    try { std.sys.Fs.write_all(fd, content)? } catch {
+        std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, write" },
+    }
+}
+
+/// How Node describes a failed file operation.
+pub fn explain(kind: std.sys.IoKind) -> str {
+    let name = error_name(kind)
+    let what = match name {
+        "ENOENT" => "no such file or directory",
+        "EACCES" => "permission denied",
+        "EISDIR" => "illegal operation on a directory",
+        "ENOTDIR" => "not a directory",
+        "EPERM" => "operation not permitted",
+        "EINVAL" => "invalid argument",
+        "EEXIST" => "file already exists",
+        "EMFILE" => "too many open files",
+        "ETXTBSY" => "text file is busy",
+        "ENOSPC" => "no space left on device",
+        "EROFS" => "read-only file system",
+        "ENAMETOOLONG" => "name too long",
+        "ELOOP" => "too many symbolic links encountered",
+        "ENXIO" => "no such device or address",
+        "EIO" => "i/o error",
+        _ => "unknown error",
+    }
+    "$name: $what"
+}
+
+pub fn make_dir(path: str) needs { std.sys.Fs } fails { UsageError } {
+    try { std.sys.Fs.create_dir(path)? } catch {
+        std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, mkdir '$path'" },
+    }
+}
+
+/// Node's `realpathSync.native`: the path without links, which must exist.
+pub fn real_path(path: str) -> str needs { std.sys.Fs } fails { UsageError } {
+    try {
+        let real = std.sys.Fs.resolve(path)?
+        // `resolve` accepts a path whose end is missing.
+        let _ = std.sys.Fs.stat(real)?
+        real
+    } catch {
+        std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, realpath '$path'" },
+    }
+}
+
+/// Where `path` itself is, which is not where it leads when it is a link.
+pub fn real_place(path: str) -> str needs { std.sys.Fs } fails { UsageError } {
+    let end = path.len()
+    let bytes = std.bytes.of_str(path)
+    while end > 1 && bytes[end - 1] == '/' { end -= 1 }
+    let start = end
+    while start > 0 && bytes[start - 1] != '/' { start -= 1 }
+    let name: str = path[start..end].clone()
+    // These name a folder, never a link.
+    if name == "" || name == "." || name == ".." { return real_path(path)? }
+    join_path(real_path(if start == 0 { "." } else { path[..start].clone() })?, name)
+}
+
+pub fn join_path(folder: str, name: str) -> str { if folder.ends_with("/") { "$folder$name" } else { "$folder/$name" } }
+
+/// Node's `existsSync`, which follows links.
+pub fn is_there(path: str) -> bool needs { std.sys.Fs } {
+    try {
+        let _ = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
+        true
+    } catch { std.sys.IoError { .. } => false }
+}

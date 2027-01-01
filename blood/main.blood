@@ -16,13 +16,15 @@ pub fn main() -> u8 {
                 std.sys.Stdio.eprintln("bloodify: $message")
                 2
             },
+            // What a shell reports for a program that the signal killed.
+            Interrupted { signal } => (128 + signal.number()).to_u8(),
         }
     }
 }
 
 fn bloodify(args: [str]) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
-    fails { UsageError } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
+    fails { Interrupted, UsageError } {
     if args.len() == 0 { fail UsageError { message: USAGE } }
     let rest = args[1..]
     match args[0] {
@@ -30,9 +32,13 @@ fn bloodify(args: [str]) -> u8
         "replay" => run_replay(rest)?,
         "doctor" => {
             let _ = parse_args(rest, [], false)?
-            fail UsageError { message: "doctor is not in the Blood version yet" }
+            let checks = doctor("blood", DOCTOR_TIMEOUT)?
+            print(format_checks(checks))
+            let code: u8 = 0
+            for check in checks { if check.status != .Ok { code = 2 } }
+            code
         },
-        "gate" => fail UsageError { message: "gate is not in the Blood version yet" },
+        "gate" => run_gate(rest)?,
         "-h" | "--help" => {
             print(USAGE)
             0
@@ -42,8 +48,8 @@ fn bloodify(args: [str]) -> u8
 }
 
 fn run_record(argv: [str]) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
-    fails { UsageError } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio }
+    fails { Interrupted, UsageError } {
     let split = split_command(argv)?
     let options: [Opt; 4] = [
         Opt { name: "inputs", takes_value: true }, Opt { name: "out", takes_value: true },
@@ -74,18 +80,47 @@ fn run_record(argv: [str]) -> u8
 }
 
 fn run_replay(argv: [str]) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
-    fails { UsageError } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio }
+    fails { Interrupted, UsageError } {
     let split = split_command(argv)?
     let options: [Opt; 2] = [Opt { name: "ignore", takes_value: true }, Opt { name: "json", takes_value: false }]
     let parsed = parse_args(argv[..split], options, true)?
-    let ignored = parsed.last("ignore")
-    if ignored is .Some(stream) && stream != "stderr" { fail UsageError { message: "--ignore only takes stderr" } }
-    if parsed.positionals.len() != 1 { fail UsageError { message: "expected exactly one trace file" } }
-    let file = parsed.positionals[0].clone()
-    let results = replay(parse_trace(read_file(file)?, file)?, argv[split + 1..], ignored.is_some())?
+    let ignore_stderr = ignores_stderr(parsed)?
+    let results = replay(read_trace(parsed.positionals)?, argv[split + 1..], ignore_stderr)?
     print(if parsed.last("json").is_some() { stringify(summarize(results)) } else { format_results(results) })
     if count_failed(results) == 0 { 0 } else { 1 }
+}
+
+fn run_gate(argv: [str]) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
+    fails { Interrupted, UsageError } {
+    defer print("note: file and network side effects are not checked")
+    let options: [Opt; 4] = [
+        Opt { name: "port", takes_value: true }, Opt { name: "held-out", takes_value: true },
+        Opt { name: "ignore", takes_value: true }, Opt { name: "allow", takes_value: true },
+    ]
+    let parsed = parse_args(argv, options, true)?
+    let .Some(port) = parsed.last("port") else { fail UsageError { message: "gate needs --port and --held-out" } }
+    let .Some(held_out) = parsed.last("held-out") else { fail UsageError { message: "gate needs --port and --held-out" } }
+    let ignore_stderr = ignores_stderr(parsed)?
+    let allow = parsed.all("allow")
+    for cap in allow {
+        if !has(ALLOWABLE, cap) { fail UsageError { message: "--allow takes one of ${std.text.join(ALLOWABLE.to_vec(), ", ")}" } }
+    }
+    let passed = gate(read_trace(parsed.positionals)?, GateOptions { port, held_out, ignore_stderr, allow })?
+    print(if passed { "gate passed" } else { "gate failed" })
+    if passed { 0 } else { 1 }
+}
+
+fn read_trace(files: [str]) -> Trace needs { std.sys.Fs } fails { UsageError } {
+    if files.len() != 1 { fail UsageError { message: "expected exactly one trace file" } }
+    parse_trace(read_file(files[0])?, files[0])?
+}
+
+fn ignores_stderr(parsed: Parsed) -> bool fails { UsageError } {
+    let .Some(stream) = parsed.last("ignore") else { return false }
+    if stream != "stderr" { fail UsageError { message: "--ignore only takes stderr" } }
+    true
 }
 
 /// Where the `--` before the command is.
@@ -136,44 +171,3 @@ fn js_number(given: str) -> f64 {
 
 /// Write a line to stdout. Like Node, ignore a reader that has gone away.
 fn print(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out_no_sigpipe("$line\n") ?? () }
-
-fn read_file(path: str) -> str needs { std.sys.Fs } fails { UsageError } {
-    try { std.text.from_utf8_lossy(std.sys.Fs.read(path)?) } catch {
-        std.sys.IoError { kind: .IsDir, .. } => fail UsageError { message: "EISDIR: illegal operation on a directory, read" },
-        std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, open '$path'" },
-    }
-}
-
-/// Write into the file that is there, as Node does, instead of putting a new one in its place.
-fn write_file(path: str, content: str) needs { std.sys.Fs } fails { UsageError } {
-    let fd = try { std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, 0o666)? } catch {
-        std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, open '$path'" },
-    }
-    defer std.sys.Fs.close_quiet(move fd)
-    try { std.sys.Fs.write_all(fd, content)? } catch {
-        std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, write" },
-    }
-}
-
-/// How Node describes a failed file operation.
-fn explain(kind: std.sys.IoKind) -> str {
-    let name = error_name(kind)
-    let what = match name {
-        "ENOENT" => "no such file or directory",
-        "EACCES" => "permission denied",
-        "EISDIR" => "illegal operation on a directory",
-        "ENOTDIR" => "not a directory",
-        "EPERM" => "operation not permitted",
-        "EINVAL" => "invalid argument",
-        "EMFILE" => "too many open files",
-        "ETXTBSY" => "text file is busy",
-        "ENOSPC" => "no space left on device",
-        "EROFS" => "read-only file system",
-        "ENAMETOOLONG" => "name too long",
-        "ELOOP" => "too many symbolic links encountered",
-        "ENXIO" => "no such device or address",
-        "EIO" => "i/o error",
-        _ => "unknown error",
-    }
-    "$name: $what"
-}

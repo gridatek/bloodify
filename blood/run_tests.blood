@@ -1,22 +1,22 @@
 namespace bloodify
 
 /// Real programs and clock, with an environment that holds only what a test puts in it.
-layer Programs = { std.sys.Clock.Live, std.sys.Env.Test, std.sys.SystemProcess }
+layer Programs = { std.sys.Clock.Live, std.sys.Env.Test, std.sys.Signals.Live, std.sys.SystemFs, std.sys.SystemProcess }
 
 /// What `run` returned, with its output as text.
 @derive(std.Eq, std.Show)
 struct Out { ended: Ended, stdout: str, stderr: str }
 
 fn run_case(cmd: [str], input: Input, options: RunOptions) -> Out
-    needs { std.sys.Clock, std.sys.Env, std.sys.Process }
-    fails { UsageError, std.Malformed } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError, std.Malformed } {
     let ran = run(cmd, input, options)?
     Out { ended: ran.ended, stdout: ran.stdout.to_str()?, stderr: ran.stderr.to_str()? }
 }
 
 fn run_sh(script: str, timeout_ms: u64) -> Out
-    needs { std.sys.Clock, std.sys.Env, std.sys.Process }
-    fails { UsageError, std.Malformed } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError, std.Malformed } {
     run_case(["sh", "-c", script.clone()], Input { args: [], stdin: [] }, RunOptions { timeout_ms })?
 }
 
@@ -161,5 +161,15 @@ test "a script without a #! line cannot start" {
             _ => ?,
         }
         assert message == "cannot run testdata/no-shebang: ENOEXEC"
+    }
+}
+
+test "a signal stops the program" {
+    provide { Programs } {
+        let stopped = try { let _ = run_sh("kill -TERM $$PPID; sleep 20", 0)?; false } catch {
+            Interrupted { signal } => signal == .Term,
+            _ => ?,
+        }
+        assert stopped
     }
 }

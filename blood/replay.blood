@@ -8,8 +8,8 @@ pub struct Diff { field: str, expected: Json, actual: Json }
 pub struct CaseResult { id: Vec<u16>, pass: bool, fault: Option<str>, diffs: Vec<Diff> }
 
 pub fn replay(trace: Trace, cmd: [str], ignore_stderr: bool) -> Vec<CaseResult>
-    needs { std.sys.Clock, std.sys.Env, std.sys.Process }
-    fails { UsageError } {
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError } {
     let out: Vec<CaseResult> = []
     for i in 0..trace.cases.len() {
         let c = trace.cases.view_of()[i]

@@ -53,6 +53,15 @@ function rewrite(dir: string, file: string, from: string, to: string): void {
 const gate = (dir: string, extra: string[] = [], env = {}) =>
   bloodify(dir, ["gate", "trace.jsonl", "--port", "port", "--held-out", "held.jsonl", ...extra], env);
 
+/** An environment where `blood` runs `answer` for one command line, and the real Blood for the others. */
+function fakeBlood(dir: string, command: string, answer: string) {
+  const real = spawnSync("sh", ["-c", "command -v blood"], { encoding: "utf8" }).stdout.trim();
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(join(dir, "bin/blood"), `#!/bin/sh\nif [ "$*" = "${command}" ]; then ${answer}; exit; fi\nexec "${real}" "$@"\n`);
+  chmodSync(join(dir, "bin/blood"), 0o755);
+  return { PATH: `${join(dir, "bin")}:${process.env.PATH}` };
+}
+
 /** The steps that ran, without their output. */
 const steps = (stdout: string) => stdout.split("\n").filter((l) => /^(ok  |FAIL) (permissions|blood|replay|held)/.test(l)).map((l) => l.split(":")[0]);
 
@@ -183,6 +192,66 @@ describe("gate", { concurrency: true }, () => {
     await refused(disabled, /slug: allow_ffi lets helper call C code/);
   });
 
+  test("each permission is refused on its own, in the port and in the rest of its workspace", { skip: noBlood }, async () => {
+    const withHelper = (port: string, helper: string): string => {
+      const dir = slug();
+      rewrite(dir, "port/package.blood", "    caps: [.Env, .Stdio]\n", `    ${port}\n`);
+      mkdirSync(join(dir, "port/helper"));
+      writeFileSync(join(dir, "port/workspace.blood"), 'Workspace { members: [".", "helper"] }\n');
+      writeFileSync(join(dir, "port/helper/package.blood"), `Package { name: "helper", ${helper} }\n`);
+      writeFileSync(join(dir, "port/helper/helper.blood"), "namespace helper\n");
+      // Stops gate right after the permissions step when that passes.
+      writeFileSync(join(dir, "port/main.blood"), "namespace slug\n\nfn broken( {}\n");
+      return dir;
+    };
+    const fine = "caps: [.Env, .Stdio]";
+    const report = async (dir: string, allow: string[] = []) => {
+      const r = await gate(dir, allow.flatMap((cap) => ["--allow", cap]));
+      assert.equal(r.exit, 1, r.stdout + r.stderr);
+      return r.stdout.slice(0, r.stdout.indexOf("\ngate failed"));
+    };
+    const allHarmless = "caps: [.Env, .Stdio, .Tty, .Clock, .Random, .Scheduler], test_caps: []";
+    assert.match(await report(withHelper(allHarmless, allHarmless)), /^ok   permissions\nFAIL blood check/);
+
+    const refusals: [fields: string, reason: string, allow: string | null][] = [
+      ...["Fs", "Net", "Process", "Db"].map((cap): [string, string, string] => [
+        `caps: [.Stdio, .${cap}]`, `caps has .${cap}. If the original needs it, run gate with --allow ${cap}`, cap,
+      ]),
+      [`${fine}, ffi: Ffi {}`, "ffi lets it call C code. If the original needs it, run gate with --allow Ffi", "Ffi"],
+      [`${fine}, deps: [Dep { name: "c", allow_ffi: true }]`, "allow_ffi lets c call C code. If the original needs it, run gate with --allow Ffi", "Ffi"],
+      [`${fine}, test_caps: [.Fs]`, "test_caps would let a test change the port or read files", null],
+      ["caps: []", "package.blood must list its caps, such as caps: [.Env, .Stdio]", null],
+      ["deps: []", "package.blood must list its caps, such as caps: [.Env, .Stdio]", null],
+    ];
+    const everything = ["Fs", "Net", "Process", "Db", "Ffi"];
+    await Promise.all(refusals.flatMap(([fields, reason, allow]) =>
+      [["slug", fields, fine], ["helper", fine, fields]].map(async ([name, port, helper]) => {
+        const dir = withHelper(port!, helper!);
+        if (fields.includes('"c"')) {
+          mkdirSync(join(dir, "port/c"));
+          writeFileSync(join(dir, "port/workspace.blood"), 'Workspace { members: [".", "helper", "c"] }\n');
+          writeFileSync(join(dir, "port/c/package.blood"), `Package { name: "c", ${fine} }\n`);
+          writeFileSync(join(dir, "port/c/c.blood"), "namespace c\n");
+        }
+        // Every other permission is allowed, so that only this one can be the reason.
+        const others = everything.filter((cap) => cap !== allow);
+        assert.equal(await report(dir, others), `FAIL permissions: ${name}: ${reason}`);
+        if (allow && name === "slug") assert.match(await report(dir, [allow]), /^ok   permissions\nwarn --allow /);
+      }),
+    ));
+  });
+
+  test("answers that only another Blood would give are refused too", { skip: noBlood }, async () => {
+    for (const [command, answer, expected] of [
+      ["pkg graph --json", '{"root":"/","members":[{"name":"x","dir":"tmp"}]}', "FAIL permissions: port is not a member of the workspace in /\n"],
+      ["pkg info slug --json", '{"caps":["Stdio","Gpu"],"allow_ffi":false}', "FAIL permissions: slug: caps has .Gpu, which gate does not know\n"],
+    ] as const) {
+      const dir = slug();
+      const r = await gate(dir, [], fakeBlood(dir, command, `echo '${answer}'`));
+      assert.deepEqual(r, { exit: 1, stdout: `${expected}gate failed\n${NOTE}`, stderr: "" });
+    }
+  });
+
   test("a manifest is judged by its fields, not by its strings and comments", { skip: noBlood }, async () => {
     const manifest = "port/package.blood";
     const add = (dir: string, fields: string) => rewrite(dir, manifest, "    entry:", `    ${fields}\n    entry:`);
@@ -229,7 +298,6 @@ describe("gate", { concurrency: true }, () => {
     assert.deepEqual([missing.exit, steps(missing.stdout)], [2, []], missing.stdout);
     assert.match(missing.stderr, /pkg graph failed, so the port was not judged\n.*\n?.*toolchain 9\.9\.9 is not installed/);
 
-    const real = spawnSync("sh", ["-c", "command -v blood"], { encoding: "utf8" }).stdout.trim();
     const members = '{"root":"/","members":[{}]}';
     for (const [command, answer] of [
       ["pkg graph --json", "echo 'unknown command' >&2; exit 2"],
@@ -246,10 +314,7 @@ describe("gate", { concurrency: true }, () => {
       ["pkg info slug --json", `echo '{"caps":["Stdio"],"allow_ffi":false,"ffi_deps":"c"}'`],
     ] as [string, string][]) {
       const dir = slug();
-      mkdirSync(join(dir, "bin"));
-      writeFileSync(join(dir, "bin/blood"), `#!/bin/sh\nif [ "$*" = "${command}" ]; then ${answer}; exit; fi\nexec "${real}" "$@"\n`);
-      chmodSync(join(dir, "bin/blood"), 0o755);
-      const r = await gate(dir, [], { PATH: `${join(dir, "bin")}:${process.env.PATH}` });
+      const r = await gate(dir, [], fakeBlood(dir, command, answer));
       assert.deepEqual([r.exit, steps(r.stdout)], [2, []], command + answer + r.stdout + r.stderr);
       assert.match(r.stderr, /so the port was not judged/);
     }

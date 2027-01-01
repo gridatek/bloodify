@@ -20,7 +20,7 @@ It records what the original does, replays the same inputs against the port, and
 ## Layout
 
 ```
-blood/           the CLI in Blood, in progress (docs/blood-cli.md): main args json trace run record replay, each but main with *_tests.blood
+blood/           the CLI in Blood (docs/blood-cli.md): main args json files temp trace run record replay doctor permissions gate, and *_tests.blood
 node/            the CLI for Node: package.json
   src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts gate.ts permissions.ts
   test/          its unit tests
