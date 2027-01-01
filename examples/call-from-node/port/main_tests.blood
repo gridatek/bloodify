@@ -1,0 +1,18 @@
+namespace text
+
+test "doubles a number" {
+    assert double(-21) == -42
+}
+
+test "squeezes spaces and keeps other characters" {
+    assert squeeze("  Crème   brûlée \n 🍮 ")? == "Crème brûlée 🍮"
+    assert squeeze(" \t ")? == ""
+}
+
+test "main reads one call and writes its result" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("{\"squeeze\":\" a  b \"}")
+        assert main()? == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "\"a b\""
+    }
+}

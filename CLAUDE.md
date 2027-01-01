@@ -25,12 +25,13 @@ blood/           the main CLI, in Blood (docs/blood-cli.md): main args json file
 node/            the reference CLI, for Node: package.json, README.md for npm, build.ts
   src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts gate.ts permissions.ts
   test/          its unit tests
-test/            tests that any version must pass: bin cli gate slug template. bloodify.ts picks the program they run.
+test/            tests that any version must pass: bin call-from-node cli gate slug template. bloodify.ts picks the program they run.
                  versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other
 examples/slug/   slug.mjs in.jsonl held.jsonl port/
 examples/envcheck/  compares .env with .env.example: envcheck.mjs README.md in.jsonl fixtures/ port/, without held-out inputs
 examples/semsort/   sorts version numbers, ported by an agent with the skill: semsort.mjs README.md in.jsonl port/, without held-out inputs
 skills/bloodify/ SKILL.md, which takes an agent through a port
+examples/call-from-node/  an experiment: a Node program calls Blood through WebAssembly. call.mjs port/ (docs/calling-blood-from-node.md)
 templates/port/  starter port to copy, whose tests run on in-memory fakes
 ```
 
@@ -105,7 +106,7 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 - Blood exits 1 for most errors in a package, and 2 when its pinned `toolchain` is not installed or the manifest does not start with `Package` or `Workspace`.
   `gate` exits 2 whenever Blood does.
 - Omitted `caps` means no limit. `blood test` runs the tests of every workspace member, each under its own `caps`.
-- Exported FFI functions cannot use `fails`.
+- Exported FFI functions cannot use `fails`, and `@export` needs `ffi`, also for WebAssembly. Only `blood build` reports a missing `ffi`, not `blood check`.
 - `provide { std.sys.Host }` in `main` grants files, programs and the other `std.sys` host services without showing in `needs`.
   It does not grant `std.os.Libc`.
 - `caps` limits what `Host` can grant: `blood check` refuses a `main` that uses a service whose capability is missing.

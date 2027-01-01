@@ -1,0 +1,60 @@
+namespace text
+
+/// Twice `n`. Traps when the result does not fit in an `i32`.
+pub fn double(n: i32) -> i32 {
+    n * 2
+}
+
+/// The text has a NUL character at this byte.
+@derive(Copy, Show)
+pub struct NulByte { at: u64 }
+
+/// Turn each run of spaces, tabs and line breaks into one space, and trim the ends.
+pub fn squeeze(text: str) -> str fails { NulByte } {
+    let out = ""
+    let gap = false
+    let start: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let c = text.byte(at)
+        if c == 0 {
+            fail NulByte { at }
+        }
+        if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+            out.push(text[start..at])
+            start = at + 1
+            gap = true
+        } else {
+            if gap && !out.is_empty() {
+                out.push(" ")
+            }
+            gap = false
+        }
+        at = at + 1
+    }
+    out.push(text[start..])
+    out
+}
+
+@derive(std.Json)
+struct Call {
+    double: Option<i32>
+    squeeze: Option<str>
+}
+
+/// Read one call as JSON, such as `{"double":21}`, and write its result as JSON.
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let call = std.json.decode<Call>(std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?)?
+    if call.double is .Some(n) {
+        std.sys.Stdio.write_out(std.json.encode(double(n)))?
+        return 0
+    }
+    let text = try { squeeze(call.squeeze ?? "")? } catch {
+        NulByte { at } => {
+            std.sys.Stdio.eprintln("squeeze: NUL character at byte $at")
+            return 1
+        }
+    }
+    std.sys.Stdio.write_out(std.json.encode(text))?
+    0
+}
