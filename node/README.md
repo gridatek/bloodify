@@ -6,7 +6,7 @@ Port existing programs to the [Blood language](https://blood-lang.org) piece by 
 2. **Replay** the same inputs against the Blood port.
 3. **Gate** on any difference.
 
-It works on command-line programs. This is an early preview: Blood is pre-alpha, so a new Blood version can break Bloodify.
+It works on command-line programs, and on single functions of a Node app. This is an early preview: Blood is pre-alpha, so a new Blood version can break Bloodify.
 
 ## Install
 
@@ -29,7 +29,7 @@ bloodify doctor
 The repository has a small Node program and its Blood port:
 
 ```sh
-git clone --branch v0.1.0 https://github.com/gridatek/bloodify
+git clone --branch v0.2.0 https://github.com/gridatek/bloodify
 cd bloodify/examples/slug
 bloodify record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
 bloodify gate trace.jsonl --port port --held-out held.jsonl
@@ -37,11 +37,12 @@ bloodify gate trace.jsonl --port port --held-out held.jsonl
 
 `gate` checks the port's permissions, runs its tests, builds it, replays the trace, then compares it with the original on inputs that are not in the trace. It does not check file or network side effects.
 
-While you write a port, `bloodify check trace.jsonl --port port` runs the same steps without the held-out inputs. `bloodify fuzz trace.jsonl -- <port cmd>` tries changed copies of the recorded inputs. They are not in release 0.1.0.
+While you write a port, `bloodify check trace.jsonl --port port` runs the same steps without the held-out inputs. `bloodify fuzz trace.jsonl -- <port cmd>` tries changed copies of the recorded inputs.
 
 ## More
 
 - [Documentation](https://github.com/gridatek/bloodify#readme), which also covers the main version, written in Blood
-- [Skill for coding agents](https://github.com/gridatek/bloodify/tree/main/skills/bloodify)
-- [Starter port to copy](https://github.com/gridatek/bloodify/tree/main/templates/port)
+- [Skill for coding agents](https://github.com/gridatek/bloodify/tree/v0.2.0/skills/bloodify)
+- [Starter port to copy](https://github.com/gridatek/bloodify/tree/v0.2.0/templates/port)
+- [Port one function of a Node app](https://github.com/gridatek/bloodify/blob/v0.2.0/docs/porting-a-function.md)
 - [Changelog](https://github.com/gridatek/bloodify/blob/main/CHANGELOG.md)

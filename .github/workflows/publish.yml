@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag to publish, such as v0.1.0
+        description: Tag to publish, such as v0.2.0
         required: true
 
 permissions:

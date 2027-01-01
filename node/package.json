@@ -1,6 +1,6 @@
 {
   "name": "bloodify",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Port existing programs to the Blood language piece by piece, and check every step against the original.",
   "license": "MIT",
   "repository": {

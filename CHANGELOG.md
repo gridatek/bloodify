@@ -1,15 +1,17 @@
 # Changelog
 
-## Not released yet
+## 0.2.0
+
+Still an early preview, checked on Blood 0.0.30 only. Traces recorded with 0.1.0 still work.
 
 - `check` runs every step of `gate` except the held-out one, for use while porting.
 - `fuzz` tries changed copies of the recorded inputs on the original and the port, and lists the ones where they differ.
 - A skill in `skills/bloodify` that takes a coding agent through a port.
 - A new example, `examples/semsort`, ported by an agent with that skill.
-- Single functions of a JavaScript or TypeScript app: `templates/function` has a file that records a function's calls and runs its port as WebAssembly, and a starter port. See [docs/porting-a-function.md](docs/porting-a-function.md).
+- Single functions of a JavaScript or TypeScript app: `templates/function` has a file that records a function's calls and runs its port as WebAssembly, and a starter port. See [docs/porting-a-function.md](https://github.com/gridatek/bloodify/blob/v0.2.0/docs/porting-a-function.md).
 - Commands that read a trace list the calls that were refused while recording a function, and exit 2.
 - A new example, `examples/vary`, a web server with one function in Blood.
-- A page on [what to port first](docs/what-to-port.md), which the skill uses to suggest candidates when you have not chosen.
+- A page on [what to port first](https://github.com/gridatek/bloodify/blob/v0.2.0/docs/what-to-port.md), which the skill uses to suggest candidates when you have not chosen.
 - Two messages that `gate` and `check` share no longer name `gate`.
 
 ## 0.1.0
