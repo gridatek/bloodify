@@ -6,7 +6,7 @@ Replace one JavaScript or TypeScript function with Blood while the rest of the a
 
 **`gate` tests the native build, and the app runs the `.wasm` file.** So [replay the `.wasm`](#5-build-the-wasm-and-replay-it) before you use it. `gate` does not do that for you.
 
-[`examples/vary`](../examples/vary) is a finished port. Checked on Blood 0.0.30 and Node 22.24, on Linux. It is not in release 0.1.0, so build Bloodify from `main`.
+[`examples/vary`](../examples/vary) is a finished port. Checked on Blood 0.0.30 and Node 22.24 and 24.24, on Linux. It is not in release 0.1.0, so build Bloodify from `main`.
 
 ## What you need
 

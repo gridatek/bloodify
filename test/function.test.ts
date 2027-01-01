@@ -119,14 +119,18 @@ describe("record", () => {
       "app.mjs": `import { record } from "./bloodify.mjs";
         import { readFileSync, rmSync } from "node:fs";
         import { isDeepStrictEqual } from "node:util";
-        const outcome = (f, args) => { try { return { value: f(...args) } } catch (error) { return { error } } };
+        // Two promises are never equal, so compare what they give.
+        const outcome = async (f, args) => {
+          try { const value = f(...args); return value instanceof Promise ? { promise: await value } : { value }; }
+          catch (error) { return { error }; }
+        };
         console.error = (text) => console.log(text.replace(/ in .*t.jsonl/, ""));
         ${refusals
           .map(
             ([, f, args = ""]) => `{
           const original = ${f}, args = () => [${args}];
           const wrapped = record(original, import.meta.filename, "f");
-          console.log(isDeepStrictEqual(outcome(wrapped, args()), outcome(original, args())));
+          console.log(isDeepStrictEqual(await outcome(wrapped, args()), await outcome(original, args())));
           console.log(readFileSync("t.jsonl", "utf8").split("\\n")[1]);
           rmSync("t.jsonl");
         }`,
