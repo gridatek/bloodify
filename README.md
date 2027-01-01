@@ -34,7 +34,7 @@ cd my-port && blood test
 ```
 
 - Put your program in `run` in `main.blood`. `main` only calls it.
-- In a test, `run_case(args, stdin)` takes a trace case's inputs and returns its `exit`, `stdout` and `stderr`.
+- In a test, `run_case(args, stdin)` takes a trace case's inputs and returns its `exit`, `stdout` and `stderr`. An uncaught failure gives exit 1 and the `blood failure:` line, as in the built program. Add an arm to `run_case` for each new error type in `fails`.
 - Inside `provide { Fakes }`, set up files with `std.sys.Fs.write`, variables with `std.sys.Env.Test.set` and the time with `std.sys.Clock.Test.advance`. Afterwards, read the files back to check them, because `gate` does not.
 - If the port needs another service, such as `std.sys.Random`, add its fake to `Fakes`. Blood refuses a test that reaches a service without one.
 - Keep `caps` in `package.blood` down to what the port uses.

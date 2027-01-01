@@ -7,15 +7,27 @@ layer Fakes = { std.sys.Clock.Test, std.sys.Env.Test, std.sys.MemFs, std.sys.Std
 struct Out { exit: u8, stdout: str, stderr: str }
 
 /// Run the port on a trace case's `args` and `stdin`. Call it once per `provide`, because the fakes keep their state.
+///
+/// A failure that `run` does not catch becomes exit 1 and a line on stderr, as in the built program. Give each error
+/// type in its `fails` an arm. Only output that is not UTF-8 fails the test itself.
 fn run_case(args: Vec<str>, stdin: str) -> Out
     needs {
         std.sys.Clock, std.sys.Env, std.sys.Env.TestControl, std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl
     }
-    fails { std.sys.IoError, std.Malformed } {
+    fails { std.Malformed } {
     for arg in args { std.sys.Env.Test.push_arg(arg) }
     std.sys.Stdio.Capture.feed_text(stdin)
-    let exit = run()?
+    let exit = try { run()? } catch {
+        std.sys.IoError { .. } => uncaught("std.sys.IoError"),
+        std.Malformed { .. } => uncaught("std.Malformed"),
+    }
     Out { exit, stdout: std.sys.Stdio.Capture.stdout_text()?, stderr: std.sys.Stdio.Capture.stderr_text()? }
+}
+
+/// What a built program does with a failure that reaches the end of `main`.
+fn uncaught(error: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("blood failure: $error")
+    1
 }
 
 test "appends stdin and the time to the file" {
@@ -36,5 +48,25 @@ test "a missing argument is a usage error" {
         assert out.exit == 2
         assert out.stdout == ""
         assert out.stderr == "usage: port FILE\n"
+    }
+}
+
+test "a file that is not UTF-8 is an uncaught failure" {
+    provide { Fakes } {
+        std.sys.Fs.write("/log", [255u8])?
+        let out = run_case(["/log"], "hi")?
+        assert out.exit == 1
+        assert out.stdout == ""
+        assert out.stderr == "blood failure: std.Malformed\n"
+        assert std.sys.Fs.read("/log")? == [255u8]
+    }
+}
+
+test "a missing folder is an uncaught failure" {
+    provide { Fakes } {
+        let out = run_case(["/missing/log"], "hi")?
+        assert out.exit == 1
+        assert out.stdout == ""
+        assert out.stderr == "blood failure: std.sys.IoError\n"
     }
 }

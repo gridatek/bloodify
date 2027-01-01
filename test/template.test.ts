@@ -31,7 +31,7 @@ function rewrite(file: string, from: string, to: string): void {
 test("a copy of the template passes its own tests, with none skipped", { skip: noBlood }, () => {
   const r = blood(copy(), "test");
   assert.equal(r.status, 0, r.output);
-  assert.match(r.output, /executed=2 passed=2 failed=0 skipped=0/);
+  assert.match(r.output, /executed=4 passed=4 failed=0 skipped=0/);
 });
 
 test("the template's tests catch a wrong file, which gate does not check", { skip: noBlood }, () => {
@@ -39,7 +39,7 @@ test("the template's tests catch a wrong file, which gate does not check", { ski
   rewrite(join(dir, "main.blood"), "$old$seconds", "$seconds");
   const r = blood(dir, "test");
   assert.equal(r.status, 1, r.output);
-  assert.match(r.output, /passed=1 failed=1/);
+  assert.match(r.output, /passed=3 failed=1/);
 });
 
 test("without the file fake the tests do not compile, so they cannot reach the disk", { skip: noBlood }, () => {
@@ -51,7 +51,7 @@ test("without the file fake the tests do not compile, so they cannot reach the d
   assert.match(r.output, /executed=0/);
 });
 
-test("the same program built for real uses the real disk", { skip: noBlood }, () => {
+test("the same program built for real uses the real disk and fails as the tests expect", { skip: noBlood }, () => {
   const dir = copy();
   const program = join(dir, "program");
   const built = blood(dir, "build", "-o", program);
@@ -61,4 +61,11 @@ test("the same program built for real uses the real disk", { skip: noBlood }, ()
   const r = spawnSync(program, [log], { input: "hi", encoding: "utf8" });
   assert.deepEqual([r.status, r.stdout, r.stderr], [0, `saved ${log}\n`, ""]);
   assert.match(readFileSync(log, "utf8"), /^\d+ hi\n$/);
+
+  // The template's tests expect the same outcomes from `run_case`.
+  writeFileSync(log, Buffer.from([255]));
+  for (const [path, error] of [[log, "std.Malformed"], [join(dir, "missing/log"), "std.sys.IoError"]] as const) {
+    const failed = spawnSync(program, [path], { input: "hi", encoding: "utf8" });
+    assert.deepEqual([failed.status, failed.stdout, failed.stderr], [1, "", `blood failure: ${error}\n`]);
+  }
 });

@@ -77,7 +77,7 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 - The standard library has the fakes: `std.sys.Stdio.Capture`, `std.sys.Env.Test`, `std.sys.Clock.Test` and `std.sys.MemFs`.
   Each `provide` starts them empty (`test/template.test.ts` runs them). A test that reaches a service without a fake does not compile.
 - Only a `test` block itself may call `main`, not a helper, so `templates/port` keeps the program in `run`.
-- Built programs exit 101 on a trap and 1 on an uncaught failure. Always fail a port that exits 101,
+- Built programs exit 101 on a trap and 1 on an uncaught failure, which also prints `blood failure: <error type>` on stderr. Always fail a port that exits 101,
   and compare stderr by default so a crash cannot pass as an expected exit 1.
 - `blood check`, `test` and `build` exit 2 outside a package. `blood test` exits 2 when nothing
   matches and also when a test cannot be built (compile error, no Clang), so exit 2 does not mean "no tests".
