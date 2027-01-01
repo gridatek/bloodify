@@ -18,6 +18,8 @@ The price is about 0.13 ms per call. That suits a function that does real work o
 
 **Do not port a function for speed alone.** In the functions timed below, native Blood was at best about twice as fast as JavaScript. Called in the recommended way, it was never faster. The reason to do it is what Blood and `gate` check.
 
+Whole programs gained more on large inputs, [about 2 to 13 times](speed.md). The two measured different things: here, one function inside a Node process that is already warm, including the time to convert its values. There, a whole program that starts cold, reads its input and prints its output. The functions are different too, so neither number predicts the other.
+
 Leave C libraries out. They are faster per call, but need `ffi`, and a full stack kills Node.
 
 ## What works
