@@ -24,7 +24,7 @@ In this order. About a week. Let what we learn from real programs change this li
 | 2 | [Call Blood from Node](calling-blood-from-node.md) | A test that shows whether single functions are possible | Done: they are |
 | 3 | Porting loop | The agent ports, `check` checks, repeat until it passes | Covered by `check` and the skill |
 | 4 | `fuzz` | Tries changed copies of the recorded inputs on the original and the port | Done |
-| | Speed comparison | Times the original against the port | Not estimated alone |
+| | [Speed comparison](speed.md) | Times the original against the port | Measured and dropped |
 | 5 | Single functions, JS/TS | Ports one function inside a running app | 2 to 4 days |
 | 6 | `analyze` | Ranks what to port first | 0.5 to 1 day |
 | | `worth-it` | Estimates the gain before any porting | Not estimated |
@@ -32,6 +32,8 @@ In this order. About a week. Let what we learn from real programs change this li
 **What calling Blood from Node showed:** an app can call a port that is built for WebAssembly, without `ffi` and with `gate` as it is. Each call costs about 0.13 ms, so single functions are worth porting for Blood's checks, not for speed. [The write-up](calling-blood-from-node.md) has the other ways and the numbers.
 
 **Why the porting loop has no command:** the [skill](../skills/bloodify/SKILL.md) already has the agent repeat `check` until it passes. A loop on `gate` would tell the agent which held-out cases fail, and after enough rounds they would no longer be held out.
+
+**Why there is no speed comparison:** it would say "mostly startup" on every case recorded so far, and a general benchmark tool can time large inputs. [The measurements](speed.md) show how.
 
 ### Gaps found in the first real port
 
