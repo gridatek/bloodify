@@ -53,9 +53,9 @@ const gate = (dir: string, extra: string[] = [], env = {}) =>
   bloodify(dir, ["gate", "trace.jsonl", "--port", "port", "--held-out", "held.jsonl", ...extra], env);
 
 /** The steps that ran, without their output. */
-const steps = (stdout: string) => stdout.split("\n").filter((l) => /^(ok  |FAIL) (blood|replay|held)/.test(l)).map((l) => l.split(":")[0]);
+const steps = (stdout: string) => stdout.split("\n").filter((l) => /^(ok  |FAIL) (permissions|blood|replay|held)/.test(l)).map((l) => l.split(":")[0]);
 
-const PASSED = ["ok   blood check", "ok   blood test", "ok   blood build", "ok   replay of 7 cases", "ok   held-out replay of 5 cases"];
+const PASSED = ["ok   permissions", "ok   blood check", "ok   blood test", "ok   blood build", "ok   replay of 7 cases", "ok   held-out replay of 5 cases"];
 
 describe("gate", { concurrency: true }, () => {
   test("a correct port passes every step", { skip: noBlood }, async () => {
@@ -87,13 +87,90 @@ describe("gate", { concurrency: true }, () => {
     hardCode(dir);
     const r = await gate(dir);
     assert.equal(r.exit, 1, r.stdout + r.stderr);
-    assert.deepEqual(steps(r.stdout), [...PASSED.slice(0, 4), "FAIL held-out replay of 5 cases"]);
+    assert.deepEqual(steps(r.stdout), [...PASSED.slice(0, 5), "FAIL held-out replay of 5 cases"]);
     // c4 is the one case where its fallback, the empty result, is right. Values stay out of the report.
     assert.match(
       r.stdout,
       /: c1: different exit, stdout, stderr\n +c2: different exit, stdout, stderr\n +c3: different exit, stdout, stderr\n +c5: different exit, stderr\ngate failed/,
     );
     assert.doesNotMatch(r.stdout, /quick|twice/i);
+  });
+
+  test("a port that runs the original is refused, and passes only with --allow Process", { skip: noBlood }, async () => {
+    const dir = slug();
+    runOriginal(dir);
+    const unlimited = async (caps: string, message: RegExp) => {
+      const r = await gate(dir);
+      assert.deepEqual([r.exit, steps(r.stdout), r.stderr], [1, ["FAIL permissions"], ""], caps);
+      assert.match(r.stdout, message);
+    };
+    rewrite(dir, "port/package.blood", "    caps: [.Env, .Stdio]\n", "");
+    await unlimited("omitted", /slug: package.blood must list its caps/);
+    rewrite(dir, "port/package.blood", "    entry:", "    caps: [.Env, .Stdio, .Process]\n    entry:");
+    await unlimited("declared", /slug: caps has \.Process\. .*--allow Process/);
+
+    // The proof that the port does cheat: nothing else in gate catches it.
+    const allowed = await gate(dir, ["--allow", "Process"]);
+    assert.equal(allowed.exit, 0, allowed.stdout + allowed.stderr);
+    assert.match(allowed.stdout, /^ok   permissions\nwarn --allow Process: .*review it/);
+
+    rewrite(dir, "port/package.blood", ", .Process", "");
+    const undeclared = await gate(dir);
+    assert.equal(undeclared.exit, 1);
+    assert.deepEqual(steps(undeclared.stdout), ["ok   permissions", "FAIL blood check"]);
+    assert.match(undeclared.stdout, /does not declare capability `\.Process`/);
+  });
+
+  test("a port that reads the held-out file is refused", { skip: noBlood }, async () => {
+    const dir = slug();
+    rewrite(dir, main, "needs { std.sys.Env,", "needs { std.sys.Env, std.sys.Fs,");
+    rewrite(dir, main, "    let lower = false\n", `    let lower = false\n    let _ = std.sys.Fs.read(${JSON.stringify(join(dir, "held.jsonl"))})?\n`);
+    writeFileSync(join(dir, "port/slug_tests.blood"), TRIVIAL_TEST);
+    const undeclared = await gate(dir);
+    assert.equal(undeclared.exit, 1);
+    assert.deepEqual(steps(undeclared.stdout), ["ok   permissions", "FAIL blood check"]);
+    assert.match(undeclared.stdout, /does not declare capability `\.Fs`/);
+
+    rewrite(dir, "port/package.blood", ".Stdio]", ".Stdio, .Fs]");
+    const declared = await gate(dir, ["--allow", "Net"]);
+    assert.deepEqual([declared.exit, steps(declared.stdout)], [1, ["FAIL permissions"]]);
+    assert.match(declared.stdout, /slug: caps has \.Fs\. .*--allow Fs/);
+    const allowed = await gate(dir, ["--allow", "Fs"]);
+    assert.equal(allowed.exit, 0, allowed.stdout + allowed.stderr);
+  });
+
+  test("C code and test permissions are refused before any test runs", { skip: noBlood }, async () => {
+    const manifest = "port/package.blood";
+    const refused = async (dir: string, message: RegExp) => {
+      const r = await gate(dir);
+      assert.deepEqual([r.exit, steps(r.stdout)], [1, ["FAIL permissions"]], r.stdout + r.stderr);
+      assert.match(r.stdout, message);
+    };
+    const own = slug();
+    rewrite(own, manifest, "    entry:", '    ffi: Ffi { symbols: ["system"] }\n    entry:');
+    await refused(own, /slug: ffi lets it call C code.*--allow Ffi/);
+
+    const tests = slug();
+    rewrite(tests, manifest, "    entry:", "    test_caps: [.Fs]\n    entry:");
+    await refused(tests, /slug: test_caps would let a test/);
+
+    /** Adds a second package to the port's workspace. */
+    const withHelper = (fields: string): string => {
+      const dir = slug();
+      mkdirSync(join(dir, "port/helper"));
+      writeFileSync(join(dir, "port/workspace.blood"), 'Workspace { members: [".", "helper"] }\n');
+      writeFileSync(join(dir, "port/helper/package.blood"), `Package { name: "helper"${fields} }\n`);
+      writeFileSync(join(dir, "port/helper/helper.blood"), "namespace helper\n\npub fn one() -> u64 { 1 }\n");
+      return dir;
+    };
+    await refused(withHelper(""), /helper: package.blood must list its caps/);
+
+    const dependency = withHelper(', caps: [.Stdio], ffi: Ffi { symbols: ["system"] }');
+    rewrite(dependency, manifest, "    entry:", '    deps: [Dep { name: "helper", caps: [.Stdio], allow_ffi: true }]\n    entry:');
+    await refused(dependency, /helper: ffi lets it call C code.*\n.*slug: allow_ffi lets a dependency/);
+
+    const harmless = await gate(withHelper(", caps: [.Stdio]"));
+    assert.equal(harmless.exit, 0, harmless.stdout + harmless.stderr);
   });
 
   test("--ignore stderr warns about cases where the original exits 1", { skip: noBlood }, async () => {
@@ -115,13 +192,13 @@ describe("gate", { concurrency: true }, () => {
     writeFileSync(join(dir, "held.jsonl"), '{"args":[],"stdin":"pid"}\n{"args":[],"stdin":"trap"}\n');
     const unusable = await gate(dir);
     assert.equal(unusable.exit, 2, unusable.stdout);
-    assert.deepEqual(steps(unusable.stdout), PASSED.slice(0, 4));
+    assert.deepEqual(steps(unusable.stdout), PASSED.slice(0, 5));
     assert.match(unusable.stderr, /unusable on the held-out inputs\nc1: unstable stdout\nc2: exits 101/);
 
     rewrite(dir, "slug.mjs", "slug: empty result", "slug: changed since");
     const drifted = await gate(dir);
     assert.equal(drifted.exit, 2, drifted.stdout);
-    assert.deepEqual(steps(drifted.stdout), PASSED.slice(0, 3));
+    assert.deepEqual(steps(drifted.stdout), PASSED.slice(0, 4));
     assert.match(drifted.stderr, /no longer reproduces the trace.*\n(ok .*\n)+FAIL c6\n/);
     assert.ok(drifted.stdout.endsWith(NOTE));
   });
@@ -145,13 +222,14 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     writeFileSync(join(dir, "port/slug_tests.blood"), TRIVIAL_TEST);
     // An absolute path, so that only the missing greeting.txt can go wrong elsewhere.
     await record(dir, join(dir, "slug.mjs"));
-    const args = ["gate", join(dir, "trace.jsonl"), "--port", join(dir, "port"), "--held-out", join(dir, "held.jsonl")];
+    const args = ["gate", join(dir, "trace.jsonl"), "--port", join(dir, "port"), "--held-out", join(dir, "held.jsonl"), "--allow", "Fs"];
+    rewrite(dir, "port/package.blood", "[.Env, .Stdio]", "[.Env, .Stdio, .Fs]");
 
     const here = await bloodify(dir, args);
     assert.equal(here.exit, 0, here.stdout + here.stderr);
     const elsewhere = await bloodify(mkdtempSync(join(tmp, "elsewhere-")), args);
     assert.equal(elsewhere.exit, 2, elsewhere.stdout);
-    assert.deepEqual(steps(elsewhere.stdout), PASSED.slice(0, 3));
+    assert.deepEqual(steps(elsewhere.stdout), PASSED.slice(0, 4));
     assert.match(elsewhere.stderr, /no longer reproduces the trace/);
   });
 
@@ -166,7 +244,7 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     chmodSync(join(bin, "blood"), 0o755);
     const broken = await gate(dir, [], env);
     assert.equal(broken.exit, 2);
-    assert.match(broken.stdout, /^FAIL blood check: expected exit 0, got 1\n +clang not found, BLOOD_NO_VERDICT_CACHE=1\nnote:/);
+    assert.match(broken.stdout, /^FAIL permissions: expected exit 0, got 1\n +clang not found, BLOOD_NO_VERDICT_CACHE=1\nnote:/);
     assert.match(broken.stderr, /toolchain itself fails bloodify doctor.*\nFAIL blood runs: /);
   });
 
@@ -212,6 +290,7 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
       [["trace.jsonl", "--port", ".", "--held-out", "held.jsonl"], /no package.blood there/],
       [["trace.jsonl", "--port", "port", "--held-out", "none.jsonl"], /ENOENT/],
       [["trace.jsonl", "--port", "port", "--held-out", "held.jsonl", "--ignore", "stdout"], /--ignore only takes stderr/],
+      [["trace.jsonl", "--port", "port", "--held-out", "held.jsonl", "--allow", "Stdio"], /--allow takes one of Fs, Net, Process, Db, Ffi/],
       [["trace.jsonl", "--port", "port", "--held-out", "held.jsonl", "--fast"], /--fast/],
     ] as [string[], RegExp][]) {
       const r = await bloodify(dir, ["gate", ...args]);
@@ -244,6 +323,29 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError
     key.push(std.text.from_utf8_lossy(std.sys.Stdio.read_all_bytes(std.u64.MAX)?))
 ${branches.join("")}    std.sys.Stdio.eprintln("slug: empty result")
     1
+}
+`,
+  );
+  writeFileSync(join(dir, "port/slug_tests.blood"), TRIVIAL_TEST);
+}
+
+/** Replace the port with one that hands every case to the original, from the folder where gate runs. */
+function runOriginal(dir: string): void {
+  writeFileSync(
+    join(dir, "port/main.blood"),
+    `namespace slug
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    let cmd = std.sys.command("sh")
+    std.sys.arg(mut cmd, "-c")
+    std.sys.arg(mut cmd, "in=$$1; shift; printf %s \\"$$in\\" | node slug.mjs \\"$$@\\"")
+    std.sys.arg(mut cmd, "sh")
+    std.sys.arg(mut cmd, std.text.from_utf8_lossy(std.sys.Stdio.read_all_bytes(std.u64.MAX)?))
+    for a in std.os.args() { std.sys.arg(mut cmd, a) }
+    let out = std.sys.Process.run_status(cmd)?
+    std.sys.Stdio.write_out(out.stdout)?
+    std.sys.Stdio.write_err_bytes(out.stderr)?
+    match out.status { .Code { code } => code, _ => 99 }
 }
 `,
   );

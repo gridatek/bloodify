@@ -1,5 +1,6 @@
 Package {
     name: "slug"
     version: "0.1.0"
+    caps: [.Env, .Stdio]
     entry: "slug.main"
 }

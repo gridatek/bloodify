@@ -26,19 +26,27 @@ None of these commands check file or network side effects.
 
 ## Held-out inputs
 
-`gate` runs `blood check`, `blood test`, a fresh build and the replay, then compares the port with the original on inputs that are not in the trace. That catches a port that hard-codes the recorded outputs.
+`gate` checks the port's permissions, runs `blood check`, `blood test`, a fresh build and the replay, then compares the port with the original on inputs that are not in the trace. That catches a port that hard-codes the recorded outputs.
 
 It only works if the porting agent never sees those inputs, so keep the held-out file out of the agent's workspace and run `gate` yourself or in CI. `gate` refuses a held-out file inside the port folder, but it cannot tell what else the agent can read. In `examples/slug` the file sits next to the port only because it is an example.
-
-`gate` only compares outputs, so it cannot detect a port that runs the original program or reads the held-out file at run time. Before you trust a pass, review what the port can reach:
-
-- `needs` in its signatures: `std.sys.Process` starts programs, `std.sys.Fs` reads files.
-- `provide` in `main`: `provide { std.sys.Host }` grants both and does not show in `needs`.
-- `caps` and `ffi` in `package.blood`: with `caps: [.Env, .Stdio]` and no `ffi`, `blood check` refuses a port that does either.
 
 The report names the held-out cases that differ, not their values. To see those, `record` the held-out file and `replay` it against the port.
 
 Run `gate` in the folder where you ran `record`, because it runs the original again. If the original no longer reproduces the trace, `gate` exits 2.
+
+## Permissions
+
+A port could pass by running the original program, or by reading files it should not see. `gate` refuses a port that is able to, before any of its code runs:
+
+- `package.blood` must list `caps`, for example `caps: [.Env, .Stdio]`. `.Tty`, `.Clock`, `.Random` and `.Scheduler` are also fine. With these, `blood check` refuses code that reads files or starts programs. Without `caps`, Blood sets no limit.
+- C code is refused, in the port (`ffi`) or through a dependency (`allow_ffi`, `allow_callbacks`).
+- `test_caps` is refused, because a test that can write files could change the port.
+
+Every package in the port's workspace must follow these rules, because `blood test` runs all their tests. Blood reports `caps: []` and no `caps` alike, so a package that needs nothing must still list one, such as `.Stdio`.
+
+If the original really needs more, whoever runs `gate` allows it with `--allow Fs`, `Net`, `Process`, `Db` or `Ffi` (repeat it for several). The port must still declare it in `package.blood`. The porting agent writes that file, so it cannot grant itself an exception.
+
+`gate` cannot tell how a port uses what you allow, so review the port before you trust a pass. With `Process` or `Ffi` it can run the original. With `Fs` it can read the held-out file, or save the held-out inputs for a later attempt.
 
 ## Tests
 

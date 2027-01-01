@@ -2,6 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "nod
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { doctor, formatChecks, problem } from "./doctor.ts";
+import { excess } from "./permissions.ts";
 import { record } from "./record.ts";
 import { formatResults, replay } from "./replay.ts";
 import type { CaseResult } from "./replay.ts";
@@ -16,11 +17,13 @@ export type GateOptions = {
   /** Input file that the porting agent must not have seen. */
   heldOut: string;
   ignoreStderr: boolean;
+  /** Names from ALLOWABLE that the port may use. */
+  allow: string[];
   print: (text: string) => void;
 };
 
 /** Judge a port step by step. Returns false when the port fails, and throws UsageError when it cannot be judged. */
-export function gate({ trace, port, heldOut, ignoreStderr, print }: GateOptions): boolean {
+export function gate({ trace, port, heldOut, ignoreStderr, allow, print }: GateOptions): boolean {
   if (!existsSync(join(port, "package.blood"))) throw new UsageError(`--port ${port}: no package.blood there`);
   refuseInside(heldOut, port);
   const inputs = parseInputs(readFileSync(heldOut, "utf8"), heldOut);
@@ -39,9 +42,20 @@ export function gate({ trace, port, heldOut, ignoreStderr, print }: GateOptions)
   const tmp = mkdtempSync(join(tmpdir(), "bloodify-gate-"));
   try {
     const program = join(tmp, "port");
+    // No time limit: Blood limits each test itself, and a large port may build for long.
+    const options = { cwd: port, timeout_ms: 0, env: { BLOOD_NO_VERDICT_CACHE: "1" } };
+
+    // Comes before any of the port's code runs, since a test that can write files could change the port.
+    const { broken, detail } = excess(port, allow, options);
+    if (!step("permissions", detail)) {
+      if (broken) refuseBrokenToolchain();
+      return false;
+    }
+    if (allow.length > 0) {
+      print(`warn --allow ${allow.join(", ")}: gate cannot tell how the port uses this, so review it before you trust a pass`);
+    }
+
     for (const args of [["check"], ["test"], ["build", "-o", program]]) {
-      // No time limit: Blood limits each test itself, and a large port may build for long.
-      const options = { cwd: port, timeout_ms: 0, env: { BLOOD_NO_VERDICT_CACHE: "1" } };
       const got = run(["blood", ...args], { args: [], stdin: "" }, options);
       if (!step(`blood ${args[0]}`, problem(got, 0))) {
         refuseBrokenToolchain();

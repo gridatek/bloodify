@@ -23,10 +23,11 @@ function fakeBlood(t: TestContext, script: string): string {
 const answers = (build: string) => `
 case "$1" in --version) echo fake; exit 0 ;; esac
 here=$(basename "$PWD")
-case "$here" in good | swapped | export | export-fails) ;; *) exit 2 ;; esac
+case "$here" in good | swapped | export | export-fails | limited) ;; *) exit 2 ;; esac
 case "$1 $here" in
   "check good" | "check export") exit 0 ;;
   check*) exit 1 ;;
+  pkg*) echo '{"caps":["Stdio"],"allow_ffi":true}'; exit 0 ;;
   "test swapped") exit 2 ;;
   test*) [ "$2" = -k ] && exit 2; echo '{"ok":true,"passed":1,"exit_code":0}'; exit 0 ;;
 esac
@@ -54,7 +55,7 @@ test("a failed build is reported with its output and skips only its own run", (t
     { name: "failure program builds", status: "fail", detail },
     { name: "an uncaught failure exits 1", status: "skip", detail: 'needs "failure program builds"' },
   ]);
-  assert.equal(checks.length, 16);
+  assert.equal(checks.length, 17);
 });
 
 test("a probe that times out is reported with its output and skips only its own run", (t) => {
@@ -64,7 +65,7 @@ test("a probe that times out is reported with its output and skips only its own 
     { name: "trap program builds", status: "fail", detail: "timed out after 2000 ms\nlinking" },
     { name: "a trap exits 101", status: "skip", detail: 'needs "trap program builds"' },
   ]);
-  assert.equal(checks.length, 16);
+  assert.equal(checks.length, 17);
 });
 
 test("a build that succeeds but writes no program fails the run, not the report", (t) => {
@@ -85,6 +86,7 @@ test("a toolchain that behaves differently fails the checks it breaks", (t) => {
     ["fail", "test exits 2 when nothing matches"],
     ["skip", "test exits 2 when the code does not compile"],
     ["fail", "test --json prints a report"],
+    ["fail", "pkg info --json reports caps and ffi"],
     ["fail", "a trap exits 101"],
     ["fail", "an uncaught failure exits 1"],
     ["fail", "an export with `fails` is rejected"],

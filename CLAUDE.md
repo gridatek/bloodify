@@ -20,7 +20,7 @@ It records what the original does, replays the same inputs against the port, and
 ## Layout
 
 ```
-src/             cli.ts doctor.ts trace.ts run.ts record.ts replay.ts gate.ts
+src/             cli.ts doctor.ts trace.ts run.ts record.ts replay.ts gate.ts permissions.ts
 test/
 examples/slug/   slug.mjs in.jsonl held.jsonl port/
 ```
@@ -33,14 +33,14 @@ examples/slug/   slug.mjs in.jsonl held.jsonl port/
 bloodify doctor
 bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
 bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
-bloodify gate   trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr]
+bloodify gate   trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
 ```
 
 Exit codes: 0 pass, 1 mismatch or a port that fails a `gate` step, 2 usage error, broken toolchain or unusable original.
 
 - `record` runs every case twice and rejects unstable output and exit 101. It saves only the env vars named by `--env`.
 - `replay` compares exit code, stdout and stderr exactly.
-- `gate` stops at the first failure: `blood check`, `blood test`, a fresh build into a temp folder, the replay, then the held-out inputs.
+- `gate` stops at the first failure: permissions, `blood check`, `blood test`, a fresh build into a temp folder, the replay, then the held-out inputs.
 - Before it replays the port, `gate` checks that the original still reproduces the trace. A wrong folder or a changed original exits 2.
 - For held-out inputs, the original runs under `record`'s rules, and the port is compared with it.
 - `gate` refuses a held-out file inside the `--port` folder (links resolved) and held-out cases that the trace already has.
@@ -48,8 +48,10 @@ Exit codes: 0 pass, 1 mismatch or a port that fails a `gate` step, 2 usage error
 - With `--ignore stderr`, `gate` lists the cases where the original exits 1, since a crashing port can pass them.
 - `gate` output must say that file and network side effects are not checked.
 - Keep held-out files out of the porting agent's workspace. What the agent can read, it can hard-code.
-- `gate` cannot detect a port that runs the original program or reads the held-out file at run time. Review the port's `needs`,
-  and also `provide` in `main` and `caps` and `ffi` in `package.blood`, since `provide { std.sys.Host }` grants everything without showing in `needs`.
+- The permissions step refuses a port that could run the original program or read files, before any port code runs. Every package
+  in the port's workspace must list `caps` from `.Env .Stdio .Tty .Clock .Random .Scheduler`, without `ffi`, `allow_ffi`, `allow_callbacks` or `test_caps`.
+- `--allow Fs|Net|Process|Db|Ffi` lifts one of those limits and prints a warning. Only whoever runs `gate` can grant it, because the porting
+  agent writes `package.blood`. `gate` cannot tell how the port uses it, so review that port.
 
 ## Trace schema (JSONL)
 
@@ -79,6 +81,9 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
   matches and also when a test cannot be built (compile error, no Clang), so exit 2 does not mean "no tests".
 - `blood test --json` prints a one-object report (`ok`, `exit_code`, `passed`, `failed`, `refused`, ...) on stdout.
   Its shape is undocumented, so gate on exit codes and use the report only for detail.
+- `blood pkg graph --json` lists the workspace members. `blood pkg info NAME --json` reports `caps` and `allow_ffi` (the package's own `ffi`),
+  but not `test_caps`, and it prints `caps: []` and omitted `caps` alike. `gate` searches the manifests for what it leaves out.
+- Omitted `caps` means no limit. `blood test` runs the tests of every workspace member, each under its own `caps`.
 - Exported FFI functions cannot use `fails`.
 
 ## Milestones
