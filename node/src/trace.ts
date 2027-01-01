@@ -26,13 +26,15 @@ export function decode(stream: Stream): Buffer {
   return typeof stream === "string" ? Buffer.from(stream) : Buffer.from(stream.b64, "base64");
 }
 
+/** An input without `stdin` gets an empty one. A trace always has it. */
 export function parseInputs(text: string, file: string): Input[] {
   const inputs = parseLines(text, file).map(({ at, value }) => {
-    expect(isInput(value), at, '{"args":[...],"stdin":...}');
+    const input = isObject(value) ? { stdin: "", ...value } : value;
+    expect(isInput(input), at, '{"args":[...],"stdin":...}');
     // A dropped key would look recorded when it never was.
-    const extra = Object.keys(value).find((key) => key !== "args" && key !== "stdin");
+    const extra = Object.keys(input).find((key) => key !== "args" && key !== "stdin");
     if (extra !== undefined) throw new UsageError(`${at}: unknown key "${extra}"`);
-    return value;
+    return input;
   });
   if (inputs.length === 0) throw new UsageError(`${file}: no cases`);
   return inputs;

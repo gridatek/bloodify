@@ -421,10 +421,10 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     await refused("port-held/held.jsonl", "port", /cannot run blood/);
     await refused("held.jsonl", "port", /cannot run blood/);
 
-    // "SGVsbG8gV29ybGQ=" is "Hello World", so both cases are in in.jsonl.
+    // "SGVsbG8gV29ybGQ=" is "Hello World" and a missing stdin is empty, so both cases are in in.jsonl.
     writeFileSync(
       join(dir, "seen.jsonl"),
-      '{"args":[],"stdin":"new"}\n{"args":["--lower"],"stdin":{"b64":"SGVsbG8gV29ybGQ="}}\n{"args":[],"stdin":""}\n',
+      '{"args":[],"stdin":"new"}\n{"args":["--lower"],"stdin":{"b64":"SGVsbG8gV29ybGQ="}}\n{"args":[]}\n',
     );
     await refused("seen.jsonl", "port", /must not appear in the trace\nheld-out c2 is trace c1\nheld-out c3 is trace c6\n$/);
   });

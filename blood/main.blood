@@ -8,6 +8,9 @@ const USAGE: str = r#"usage:
 
 exit codes: 0 pass, 1 mismatch or failed gate step, 2 usage error, broken toolchain or unusable original"#
 
+/// Not for `gate`, which checks that the original still reproduces the trace before it judges the port.
+const CHANGED_FILES_HINT: str = "hint: files that the program reads may have changed since record. If so, record again"
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         // An uncaught failure would exit 1, which here means a mismatch.
@@ -87,8 +90,11 @@ fn run_replay(argv: [str]) -> u8
     let parsed = parse_args(argv[..split], options, true)?
     let ignore_stderr = ignores_stderr(parsed)?
     let results = replay(read_trace(parsed.positionals)?, argv[split + 1..], ignore_stderr)?
-    print(if parsed.last("json").is_some() { stringify(summarize(results)) } else { format_results(results) })
-    if count_failed(results) == 0 { 0 } else { 1 }
+    let passed = count_failed(results) == 0
+    let json = parsed.last("json").is_some()
+    print(if json { stringify(summarize(results)) } else { format_results(results) })
+    if !json && !passed { print(CHANGED_FILES_HINT) }
+    if passed { 0 } else { 1 }
 }
 
 fn run_gate(argv: [str]) -> u8

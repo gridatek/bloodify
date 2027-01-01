@@ -31,6 +31,22 @@ About a week. Try 0.1.0 on real programs first, and let that change this list.
 
 The porting loop must keep held-out inputs away from the agent, or `gate` proves nothing.
 
+### Gaps found in the first real port
+
+From porting [`examples/envcheck`](../examples/envcheck). Not planned yet.
+
+- Name or describe a case, so that a failing `c23` is easy to find
+- Show a trace in a readable form
+- Print only the failing cases in `replay`
+- Build the port and replay it in one command
+- Run every `gate` step except the held-out one, so that the porter can check the rest
+- Notice when files named by held-out cases are in the port folder
+- Allow reading files without writing them (`--allow Fs` allows both), if Blood can
+- Run `blood lint` in `gate`
+- Point out inputs that leave parts of the program untested
+- Offer a starter port for programs that read files
+- Share the table from Blood's errors to Node's names, such as `ENOENT`
+
 ## 3. Later, if users ask
 
 | Feature | Rough time |

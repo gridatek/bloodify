@@ -41,12 +41,20 @@ test("inputs are parsed and blank lines skipped", () => {
   ]);
 });
 
+test("stdin is optional in an input and required in a trace", () => {
+  assert.deepEqual(parseInputs('{"args":["-x"]}', "in"), [{ args: ["-x"], stdin: "" }]);
+  const text = formatTrace(trace).replace('"stdin":"Hello World",', "");
+  assert.throws(() => parseTrace(text, "t"), /t:2: expected a trace case/);
+});
+
 test("bad inputs name the file and line", () => {
   const good = '{"args":[],"stdin":""}\n';
   for (const [line, message] of [
     ["{", /^in:2: not valid JSON/],
     ["null", /^in:2: expected/],
-    ['{"args":[]}', /^in:2: expected/],
+    ["{}", /^in:2: expected/],
+    ['{"stdin":""}', /^in:2: expected/],
+    ['{"args":[],"stdin":null}', /^in:2: expected/],
     ['{"args":[1],"stdin":""}', /^in:2: expected/],
     ['{"args":[],"stdin":{"b64":"%%"}}', /^in:2: expected/],
     ['{"args":[],"stdin":"","env":{}}', /^in:2: unknown key "env"/],

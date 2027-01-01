@@ -17,6 +17,9 @@ const USAGE = `usage:
 
 exit codes: 0 pass, 1 mismatch or failed gate step, 2 usage error, broken toolchain or unusable original`;
 
+// Not for gate, which checks that the original still reproduces the trace before it judges the port.
+const CHANGED_FILES_HINT = "hint: files that the program reads may have changed since record. If so, record again";
+
 function main([verb, ...rest]: string[]): number {
   switch (verb) {
     case "doctor":
@@ -89,6 +92,7 @@ function runReplay(argv: string[]): number {
   const results = replay(readTrace(positionals), cmd, { ignoreStderr });
   const summary = summarize(results);
   console.log(values.json ? JSON.stringify(summary) : formatResults(results));
+  if (!values.json && !summary.pass) console.log(CHANGED_FILES_HINT);
   return summary.pass ? 0 : 1;
 }
 

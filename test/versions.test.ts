@@ -53,6 +53,7 @@ describe("the two versions", { skip: noBlood }, () => {
       { args: ["é 😀"], stdin: "日本\u2028\n" },
       '{"args":["half \\ud83d"],"stdin":"\\ude00 and \\ud83d\\ude00"}',
       { args: [], stdin: { b64: "/wD+" } },
+      { args: ["no stdin"] },
       "  ",
       { args: ['\t"q"\\\u0001\u007f/'], stdin: "a\r\n" },
       '{ "stdin" : {"x":[1e21,0.50,-0,1e-7,null],"2":1,"1":true,"b64":"aA=="}, "args" : [ ] }',
@@ -61,12 +62,12 @@ describe("the two versions", { skip: noBlood }, () => {
     const env = { BT_Z: "é😀", BT_A: "" };
     for (const [name, version] of [["node.jsonl", NODE], ["blood.jsonl", BLOOD]] as const) {
       const r = bloodify(version, ["record", "--inputs", "in.jsonl", "--out", name, ...options, ...ECHO], env);
-      assert.deepEqual(r, { exit: 0, stdout: `recorded 5 cases to ${name}\n`, stderr: "" });
+      assert.deepEqual(r, { exit: 0, stdout: `recorded 6 cases to ${name}\n`, stderr: "" });
     }
     assert.equal(bytes("blood.jsonl"), bytes("node.jsonl"));
     for (const [name, version] of [["node.jsonl", BLOOD], ["blood.jsonl", NODE]] as const) {
       const r = bloodify(version, ["replay", name, ...ECHO]);
-      assert.deepEqual(r, { exit: 0, stdout: "ok   c1\nok   c2\nok   c3\nok   c4\nok   c5\n5 cases, 0 failed\n", stderr: "" });
+      assert.deepEqual(r, { exit: 0, stdout: "ok   c1\nok   c2\nok   c3\nok   c4\nok   c5\nok   c6\n6 cases, 0 failed\n", stderr: "" });
     }
   });
 

@@ -46,7 +46,8 @@ bloodify gate   trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore s
 Exit codes: 0 pass, 1 mismatch or a port that fails a `gate` step, 2 usage error, broken toolchain or unusable original.
 
 - `record` runs every case twice and rejects unstable output and exit 101. It saves only the env vars named by `--env`.
-- `replay` compares exit code, stdout and stderr exactly.
+- `replay` compares exit code, stdout and stderr exactly. When a case fails, its text report ends with a hint that files the program reads
+  may have changed. `--json` and `gate` do not print it.
 - `gate` stops at the first failure: permissions, `blood check`, `blood test`, a fresh build into a temp folder, the replay, then the held-out inputs.
 - Before it replays the port, `gate` checks that the original still reproduces the trace. A wrong folder or a changed original exits 2.
 - For held-out inputs, the original runs under `record`'s rules, and the port is compared with it.
@@ -68,6 +69,8 @@ Input file, one case per line:
 ```jsonl
 {"args":["--lower"],"stdin":"Hello World"}
 ```
+
+`stdin` is optional here, and empty when it is missing. A trace always has it.
 
 Trace file, a header and then one case per line:
 

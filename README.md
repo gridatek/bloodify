@@ -82,6 +82,17 @@ The report names the held-out cases that differ, not their values. To see those,
 
 Run `gate` in the folder where you ran `record`, because it runs the original again. If the original no longer reproduces the trace, `gate` exits 2.
 
+## Programs that read files
+
+A trace holds the arguments, stdin and output of each case, but not the files that the program reads. [`examples/envcheck`](examples/envcheck) is such a program.
+
+- **Record again after you change a file.** Otherwise `replay` blames the port for the difference.
+- **Keep held-out files, and every file they name, outside the port folder and the agent's workspace.** `gate` only checks where the held-out file itself is.
+- **Use new paths in held-out cases.** `gate` compares arguments and stdin, so it refuses a recorded path even when the file has changed.
+- **Turn off Git's line ending changes for test files**, or a CRLF file may turn into an LF one. In `.gitattributes`: `path/to/fixtures/** -text`.
+
+In the input file, leave out `stdin` when the program does not read it.
+
 ## Permissions
 
 A port could pass by running the original program, or by reading files it should not see. `gate` refuses a port that is able to, before any of its code runs:

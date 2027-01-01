@@ -41,6 +41,19 @@ test("record then replay: 0 on a match, 1 on a mismatch", () => {
   });
 });
 
+test("a failed replay ends with a hint about changed files, but not with --json", () => {
+  writeFileSync(join(cwd, "read.txt"), "old\n");
+  writeFileSync(join(cwd, "reads.jsonl"), '{"args":["read.txt"]}\n');
+  assert.equal(bloodify(["record", "--inputs", "reads.jsonl", "--out", "reads.trace", "--", "cat"]).exit, 0);
+  assert.match(readFileSync(join(cwd, "reads.trace"), "utf8"), /"args":\["read.txt"\],"stdin":"","out"/);
+  assert.doesNotMatch(bloodify(["replay", "reads.trace", "--", "cat"]).stdout, /hint/);
+  writeFileSync(join(cwd, "read.txt"), "new\n");
+  const r = bloodify(["replay", "reads.trace", "--", "cat"]);
+  assert.equal(r.exit, 1);
+  assert.match(r.stdout, /\n1 cases, 1 failed\nhint: files that the program reads may have changed since record\. If so, record again\n$/);
+  assert.doesNotMatch(bloodify(["replay", "reads.trace", "--json", "--", "cat"]).stdout, /hint/);
+});
+
 test("replay --ignore stderr", () => {
   assert.equal(recordTo("err.jsonl", "--", "sh", "-c", "echo one >&2").exit, 0);
   const port = ["--", "sh", "-c", "echo two >&2"];
