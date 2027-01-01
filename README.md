@@ -49,6 +49,8 @@ bloodify gate trace.jsonl --port port --held-out held.jsonl
 
 None of these commands check file or network side effects.
 
+[`examples/envcheck`](examples/envcheck) is a larger port that reads files. It compares the keys of `.env` and `.env.example`.
+
 ## Known limits
 
 - If Bloodify itself crashes (exit 101) or is killed with `kill -9`, a private `bloodify-` folder stays in the temporary folder.

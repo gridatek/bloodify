@@ -52,6 +52,13 @@ jobs:
           "$RUNNER_TEMP/bloodify" record --inputs in.jsonl --out trace.jsonl -- "$RUNNER_TEMP/slug"
           "$RUNNER_TEMP/bloodify" replay trace.jsonl -- "$RUNNER_TEMP/slug"
           "$RUNNER_TEMP/bloodify" gate trace.jsonl --port port --held-out held.jsonl
+      # Not gated, because its held-out inputs are not in the repository.
+      - name: Test the envcheck port, then record the original and replay the port
+        working-directory: examples/envcheck
+        run: |
+          (cd port && blood check && blood lint && blood test && blood build -o "$RUNNER_TEMP/envcheck")
+          "$RUNNER_TEMP/bloodify" record --inputs in.jsonl --out trace.jsonl -- node envcheck.mjs
+          "$RUNNER_TEMP/bloodify" replay trace.jsonl -- "$RUNNER_TEMP/envcheck"
       - name: Gate the Blood version against the Node version
         working-directory: test/self
         run: |
