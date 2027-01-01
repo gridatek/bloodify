@@ -96,9 +96,13 @@ It lists the inputs where the two differ. It first tries to shorten ten of them,
 
 A run where nothing differs says how many inputs matched, not that the port is correct. Run it in the folder where you ran `record`. Like `check`, `fuzz` is not in release 0.1.0.
 
+## Choose what to port
+
+[What to port first](docs/what-to-port.md) is one page on what makes a good candidate, and when porting is not worth it.
+
 ## Let an agent port it
 
-[`skills/bloodify`](skills/bloodify/SKILL.md) is a skill that takes a coding agent through a port, from writing inputs until `check` passes. Then it hands over to you, because only you should have the held-out inputs for `gate`.
+[`skills/bloodify`](skills/bloodify/SKILL.md) is a skill that takes a coding agent through a port, from choosing what to port until `check` passes. Then it hands over to you, because only you should have the held-out inputs for `gate`.
 
 To install it for Claude Code, copy the folder from a clone of `main`, for all your projects:
 
