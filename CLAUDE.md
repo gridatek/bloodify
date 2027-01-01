@@ -23,6 +23,7 @@ It records what the original does, replays the same inputs against the port, and
 src/             cli.ts doctor.ts trace.ts run.ts record.ts replay.ts gate.ts permissions.ts
 test/
 examples/slug/   slug.mjs in.jsonl held.jsonl port/
+templates/port/  starter port to copy, whose tests run on in-memory fakes
 ```
 
 `run.ts` spawns one case and captures its result. Diffing lives in `replay.ts`.
@@ -76,7 +77,10 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 `bloodify doctor` checks these against the installed toolchain. Change both together.
 
 - Signature order: `fn f(x: T) -> U needs { S } fails { E }`. Tests supply fakes with `provide { ... }`.
-- Built programs exit 101 on a trap and 1 on an uncaught failure. Always fail a port that exits 101,
+- The standard library has the fakes: `std.sys.Stdio.Capture`, `std.sys.Env.Test`, `std.sys.Clock.Test` and `std.sys.MemFs`.
+  Each `provide` starts them empty (`test/template.test.ts` runs them). A test that reaches a service without a fake does not compile.
+- Only a `test` block itself may call `main`, not a helper, so `templates/port` keeps the program in `run`.
+- Built programs exit 101 on a trap and 1 on an uncaught failure, which also prints `blood failure: <error type>` on stderr. Always fail a port that exits 101,
   and compare stderr by default so a crash cannot pass as an expected exit 1.
 - `blood check`, `test` and `build` exit 2 outside a package. `blood test` exits 2 when nothing
   matches and also when a test cannot be built (compile error, no Clang), so exit 2 does not mean "no tests".
@@ -86,6 +90,11 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
   but not `test_caps`, and it prints `caps: []` and omitted `caps` alike. `gate` searches the manifests for what it leaves out.
 - Omitted `caps` means no limit. `blood test` runs the tests of every workspace member, each under its own `caps`.
 - Exported FFI functions cannot use `fails`.
+- `provide { std.sys.Host }` in `main` grants files, programs and the other `std.sys` host services without showing in `needs`.
+  It does not grant `std.os.Libc`.
+- `caps` limits what `Host` can grant: `blood check` refuses a `main` that uses a service whose capability is missing.
+- `std.os.Libc` needs `ffi` in `package.blood`, whatever `caps` says. Not checked by `doctor`: a dependency with
+  `allow_ffi: true` lets `main` call C without `ffi`.
 
 ## Milestones
 

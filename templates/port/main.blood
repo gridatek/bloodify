@@ -1,0 +1,27 @@
+namespace port
+
+pub fn main() -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    run()?
+}
+
+/// The whole program. It is apart from `main` because a test helper may not call `main`.
+///
+/// Placeholder to replace: append stdin to the file named by the only argument, after the time in seconds.
+pub fn run() -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed } {
+    let args = std.os.args()
+    if args.len() != 1 {
+        std.sys.Stdio.eprintln("usage: port FILE")
+        return 2
+    }
+    let path = args[0]
+    let text = std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?
+    let old = if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { "" }
+    let seconds = std.sys.Clock.wall().ns / 1_000_000_000
+    std.sys.Fs.write(path, std.bytes.of_str("$old$seconds $text\n"))?
+    std.sys.Stdio.write_out("saved $path\n")?
+    0
+}
