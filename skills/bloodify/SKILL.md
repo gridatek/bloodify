@@ -5,7 +5,7 @@ description: Port a command-line program, or a single JavaScript or TypeScript f
 
 # Port a program or a function to Blood
 
-For any input, the port of a program must print the same stdout and stderr and exit with the same code as the original. The port of a function must return the same result or throw the same error. The [README](https://github.com/gridatek/bloodify#readme) explains each command.
+For any input, the port of a program must print the same stdout and stderr and exit with the same code as the original. The port of a function must return the same result or throw the same error. The [README](https://github.com/gridatek/bloodify/blob/v0.2.0/README.md) explains each command.
 
 ## Rules
 
@@ -18,9 +18,9 @@ For any input, the port of a program must print the same stdout and stderr and e
 ## Steps
 
 1. **Know what to port.**
-   - If the user has not chosen, read the code and [What to port first](https://github.com/gridatek/bloodify/blob/main/docs/what-to-port.md). Suggest up to three candidates, each with why it fits and what would not be checked. If nothing fits, say so. Then wait for the user to choose.
-   - For a single JavaScript or TypeScript function, follow [Port one function of a Node app](https://github.com/gridatek/bloodify/blob/main/docs/porting-a-function.md) in place of steps 4, 5, 6 and 9 (inputs, recording, the template and `fuzz`). The rules and the other steps still apply: checking the tools, reading the original, the Blood tips, `check` and the handover.
-2. **Check the tools.** `bloodify doctor` must pass, and `bloodify --help` must list `check` and `fuzz`. If not, see [Install](https://github.com/gridatek/bloodify#install). Release 0.1.0 has neither, so build from `main`.
+   - If the user has not chosen, read the code and [What to port first](https://github.com/gridatek/bloodify/blob/v0.2.0/docs/what-to-port.md). Suggest up to three candidates, each with why it fits and what would not be checked. If nothing fits, say so. Then wait for the user to choose.
+   - For a single JavaScript or TypeScript function, follow [Port one function of a Node app](https://github.com/gridatek/bloodify/blob/v0.2.0/docs/porting-a-function.md) in place of steps 4, 5, 6 and 9 (inputs, recording, the template and `fuzz`). The rules and the other steps still apply: checking the tools, reading the original, the Blood tips, `check` and the handover.
+2. **Check the tools.** `bloodify doctor` must pass, and `bloodify --help` must list `check` and `fuzz`. If not, see [Install](https://github.com/gridatek/bloodify/blob/v0.2.0/README.md#install).
 3. **Read the original.** List its options, exit codes and error messages, and what it reads besides arguments and stdin.
 4. **Write inputs** in `in.jsonl`, one case per line: `{"args":["--lower"],"stdin":"Hello World"}`. Cover every branch and error, plus empty input, line endings, Unicode, and bytes that are not UTF-8 (`"stdin":{"b64":"/w=="}`). A short script is easier than typing these.
 5. **Record**, in the folder where you will also run `check`:
@@ -29,12 +29,12 @@ For any input, the port of a program must print the same stdout and stderr and e
 6. **Start the port.** Get only the template, because the repository also holds finished ports and the held-out inputs of its examples:
 
    ```sh
-   git clone --depth 1 --filter=blob:none --sparse https://github.com/gridatek/bloodify /tmp/bloodify-template
+   git clone --branch v0.2.0 --depth 1 --filter=blob:none --sparse https://github.com/gridatek/bloodify /tmp/bloodify-template
    git -C /tmp/bloodify-template sparse-checkout set templates/port
    cp -r /tmp/bloodify-template/templates/port port
    ```
 
-   Read [Start a port](https://github.com/gridatek/bloodify#start-a-port). Rename the package, its `entry` and the namespaces from `port` to your program's name. Keep only the `caps`, `needs` and fakes that it uses.
+   Read [Start a port](https://github.com/gridatek/bloodify/blob/v0.2.0/README.md#start-a-port). Rename the package, its `entry` and the namespaces from `port` to your program's name. Keep only the `caps`, `needs` and fakes that it uses.
 7. **Port it.** Blood is new, so look things up instead of guessing:
    - Read `blood guide`, then `blood guide std`, `language`, `bytes` and `traps`.
    - In `port/`, `blood map --sig 'std.*'` lists functions and `blood show std.text.trim` explains one. Look up each one that the output depends on, because the same name can behave differently. For example, Blood's `trim` removes only ASCII whitespace, and its integers have a fixed size.

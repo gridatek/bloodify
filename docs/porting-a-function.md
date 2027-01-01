@@ -14,6 +14,15 @@ Replace one JavaScript or TypeScript function with Blood while the rest of the a
 - Copy [`bloodify.mjs`](https://github.com/gridatek/bloodify/blob/v0.2.0/templates/function/bloodify.mjs) into the app. It has no dependencies. Both `import` and `require("./bloodify.mjs")` work.
 - The function takes and returns plain JSON values, and does not wait. See [what is refused](#what-is-refused).
 
+To get only that file and the starter port for step 4:
+
+```sh
+git clone --branch v0.2.0 --depth 1 --filter=blob:none --sparse https://github.com/gridatek/bloodify /tmp/bloodify-function
+git -C /tmp/bloodify-function sparse-checkout set templates/function
+cp /tmp/bloodify-function/templates/function/bloodify.mjs .
+cp -r /tmp/bloodify-function/templates/function/port port
+```
+
 ## 1. Put the original in its own file
 
 Move the function to a file that exports only it, such as `append.original.mjs`. Keep that file after the port is done. `gate` runs it each time, and never the app's own export, which will be the port by then. An original that calls a port is refused.

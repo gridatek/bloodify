@@ -27,7 +27,7 @@ mkdir -p ~/.local/bin
 bloodify doctor
 ```
 
-Add the `export` line to your shell profile to keep it. To update, run `git fetch --tags` in `bloodify`, check out the new version's tag and build again.
+Add the `export` line to your shell profile to keep it. To update, run `git fetch --tags` in `bloodify`, check out the new version's tag and build again. If you installed the [skill](#let-an-agent-port-it), copy it again too.
 
 ### From npm
 
