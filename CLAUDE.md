@@ -15,7 +15,7 @@ It records what the original does, replays the same inputs against the port, and
 
 - TypeScript run directly by Node (22.18+), no build step, no runtime dependencies.
 - Erasable TypeScript syntax only: no enums, namespaces or parameter properties.
-- Tests: `node --test`.
+- Tests: `node --test`. `BLOODIFY_BIN=<program>` points `cli.test.ts`, `gate.test.ts` and `slug.test.ts` at another build of the CLI.
 
 ## Layout
 
