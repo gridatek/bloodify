@@ -1,10 +1,19 @@
 {
   "name": "bloodify",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
+  "description": "Port existing programs to the Blood language piece by piece, and check every step against the original.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/gridatek/bloodify.git",
+    "directory": "node"
+  },
   "type": "module",
-  "bin": { "bloodify": "src/cli.ts" },
+  "bin": { "bloodify": "dist/cli.js" },
+  "files": ["dist", "README.md", "LICENSE"],
   "engines": { "node": ">=22.18" },
-  "scripts": { "test": "node --test" }
+  "scripts": {
+    "prepack": "node build.ts",
+    "test": "node --test"
+  }
 }

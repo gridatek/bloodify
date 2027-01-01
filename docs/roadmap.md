@@ -9,7 +9,7 @@ About 3 hours.
 - [x] `doctor`, `permissions` and `gate` in Blood (step 4 of [blood-cli.md](blood-cli.md))
 - [x] Make the Blood version the main one (step 5)
 - [x] Port a first real program: [a checker](../examples/envcheck) that compares `.env` with `.env.example`
-- [ ] Release on GitHub (Blood) and npm (Node)
+- [x] Release on GitHub (Blood) and npm (Node)
 
 This is an early preview. Blood is pre-alpha, so a new Blood version can break Bloodify.
 
