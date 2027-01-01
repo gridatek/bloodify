@@ -1,0 +1,121 @@
+namespace vary
+
+/// An error that the original throws: its built-in class and its message.
+@derive(std.Json)
+pub struct Thrown { name: str, message: str }
+
+/// Reads the arguments of one call as a JSON list on stdin, and writes the result as JSON.
+pub fn main() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let args = std.json.decode<Vec<std.json.Value>>(std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?)?
+    let result = try { call(args)? } catch {
+        Thrown { name, message } => {
+            std.sys.Stdio.eprintln(std.json.encode(Thrown { name, message }))
+            return 1
+        },
+    }
+    std.sys.Stdio.write_out(std.json.encode(result))?
+    0
+}
+
+fn type_error(message: str) -> Thrown { Thrown { name: "TypeError", message: message.clone() } }
+
+/// Checks the arguments in the original's order, because the first wrong one decides the error.
+fn call(args: Vec<std.json.Value>) -> str fails { Thrown } {
+    let header = if args.len() > 0 && args[0] is .Str { value } { value.clone() } else {
+        fail type_error("header argument is required")
+    }
+    if args.len() < 2 || is_falsy(args[1]) { fail type_error("field argument is required") }
+    let fields: Vec<Field> = []
+    if args[1] is .List { items } {
+        for i in 0..items.len() { fields.push(Field { text: text_of(items[i]), wrong: lower_error(items[i]) }) }
+    } else {
+        for text in split(text_of(args[1])) { fields.push(Field { text: text.clone(), wrong: "" }) }
+    }
+    append(header, fields)?
+}
+
+/// One field to add. `wrong` is the error that JavaScript throws when it is used as text, or empty when it is text.
+pub struct Field { text: str, wrong: str }
+
+/// The original checks a name with a regular expression, which takes any value, and then calls `toLowerCase` on it.
+fn lower_error(value: std.json.Value) -> str {
+    match value {
+        .Str { .. } => "",
+        .Null => "Cannot read properties of null (reading 'toLowerCase')",
+        _ => "fields[i].toLowerCase is not a function",
+    }
+}
+
+/// What JavaScript's `!value` is true for.
+fn is_falsy(json: std.json.Value) -> bool {
+    match json {
+        .Null => true,
+        .Bool { value } => !value,
+        .Number { value } => value.text == "0",
+        .Str { value } => value.is_empty(),
+        _ => false,
+    }
+}
+
+/// JavaScript's `String(value)`.
+fn text_of(json: std.json.Value) -> str {
+    match json {
+        .Str { value } => value.clone(),
+        .Object { .. } => "[object Object]",
+        .List { items } => {
+            let out = ""
+            for i in 0..items.len() {
+                if i > 0 { out.push(",") }
+                if !(items[i] is .Null) { out.push(text_of(items[i])) }
+            }
+            out
+        },
+        _ => std.json.encode(json),
+    }
+}
+
+/// Adds each of `fields` to a `Vary` header, unless it is there already. A `*` stands for every field.
+pub fn append(header: str, fields: Vec<Field>) -> str fails { Thrown } {
+    for field in fields {
+        if !is_field_name(field.text) { fail type_error("field argument contains an invalid header name") }
+    }
+    if header == "*" { return "*" }
+    // Field names are ASCII. The Kelvin sign is the only other character that JavaScript lowers to one letter of it.
+    let known = split(std.text.ascii_lower_str(header).replace("\u{212A}", "k"))
+    if known.contains("*") { return "*" }
+    for field in fields {
+        if field.text == "*" && field.wrong.is_empty() { return "*" }
+    }
+    let out = header.clone()
+    for field in fields {
+        if !field.wrong.is_empty() { fail type_error(field.wrong) }
+        let lower = std.text.ascii_lower_str(field.text)
+        if known.contains(lower) { continue }
+        known.push(lower)
+        if !out.is_empty() { out.push(", ") }
+        out.push(field.text)
+    }
+    out
+}
+
+/// A `token` of RFC 7230.
+fn is_field_name(name: str) -> bool {
+    for byte in std.bytes.of_str(name) {
+        let letter = (byte >= 'a' && byte <= 'z') || (byte >= 'A' && byte <= 'Z') || (byte >= '0' && byte <= '9')
+        if !letter && !"!#$%&'*+-.^_`|~".contains(std.text.from_utf8_lossy([byte])) { return false }
+    }
+    !name.is_empty()
+}
+
+/// The parts between commas, without the spaces around them.
+fn split(list: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for part in list.split(",") {
+        let start: u64 = 0
+        let end = part.len()
+        while start < end && part.byte(start) == ' ' { start += 1 }
+        while end > start && part.byte(end - 1) == ' ' { end -= 1 }
+        out.push(part[start..end].clone())
+    }
+    out
+}

@@ -1,0 +1,24 @@
+namespace port
+
+test "repeats a word" {
+    assert repeat("hi", 3)? == "hi hi hi"
+    assert repeat("hi", 0)? == ""
+}
+
+test "main reads the arguments and writes the result" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("[\"é\",2]")
+        assert main()? == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "\"é é\""
+    }
+}
+
+test "main writes what the original throws" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("[\"hi\",-1]")
+        assert main()? == 1
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()?
+            == "{\"name\":\"RangeError\",\"message\":\"times must not be negative\"}\n"
+    }
+}

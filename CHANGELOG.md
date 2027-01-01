@@ -6,6 +6,9 @@
 - `fuzz` tries changed copies of the recorded inputs on the original and the port, and lists the ones where they differ.
 - A skill in `skills/bloodify` that takes a coding agent through a port.
 - A new example, `examples/semsort`, ported by an agent with that skill.
+- Single functions of a JavaScript or TypeScript app: `templates/function` has a file that records a function's calls and runs its port as WebAssembly, and a starter port. See [docs/porting-a-function.md](docs/porting-a-function.md).
+- Commands that read a trace list the calls that were refused while recording a function, and exit 2.
+- A new example, `examples/vary`, a web server with one function in Blood.
 - Two messages that `gate` and `check` share no longer name `gate`.
 
 ## 0.1.0

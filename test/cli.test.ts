@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -136,6 +136,24 @@ test("fuzz does not pass when most inputs were skipped, or when the original has
   const changed = bloodify(["fuzz", "old.jsonl", "--", "cat", "text"]);
   assert.equal(changed.exit, 2);
   assert.match(changed.stderr, /the original no longer reproduces the trace/);
+});
+
+test("every command that reads a trace lists the calls that were refused while recording", () => {
+  recordTo("refused.jsonl", "--", "echo");
+  const text = readFileSync(join(cwd, "refused.jsonl"), "utf8");
+  writeFileSync(join(cwd, "refused.jsonl"), `${text}{"type":"refused","call":7,"why":"the result is a Date"}\n`);
+  mkdirSync(join(cwd, "refused"));
+  writeFileSync(join(cwd, "refused/package.blood"), "");
+  for (const args of [
+    ["replay", "refused.jsonl", "--", "echo"],
+    ["fuzz", "refused.jsonl", "--", "echo"],
+    ["check", "refused.jsonl", "--port", "refused"],
+    ["gate", "refused.jsonl", "--port", "refused", "--held-out", "in.jsonl"],
+  ]) {
+    const r = bloodify(args);
+    assert.equal(r.exit, 2, args.join(" "));
+    assert.match(r.stderr, /refused\.jsonl: some calls were refused while recording\ncall 7: the result is a Date\nTo fix this, .+\n$/);
+  }
 });
 
 test("usage and toolchain errors exit 2 with a message and no stack", () => {

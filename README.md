@@ -6,7 +6,7 @@ Port existing programs to the [Blood language](https://blood-lang.org) piece by 
 2. **Replay** the same inputs against the Blood port.
 3. **Gate** on any difference.
 
-Early preview: `doctor`, `record`, `replay`, `fuzz`, `check` and `gate` work, for command-line programs only. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
+Early preview: `doctor`, `record`, `replay`, `fuzz`, `check` and `gate` work, for command-line programs and for single functions of a Node app. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -111,6 +111,10 @@ For one project, copy it to `.claude/skills/` in that project instead. Then ask 
 
 Keep your held-out inputs out of the folders where the agent works.
 
+## Port one function of a Node app
+
+[Port one function of a Node app](docs/porting-a-function.md) replaces a single JavaScript or TypeScript function with Blood, and the app calls it as before. Do it for Blood's checks, not for speed. [`examples/vary`](examples/vary) is a web server with such a function. Like `check`, this is not in release 0.1.0.
+
 ## Known limits
 
 - If Bloodify itself crashes (exit 101) or is killed with `kill -9`, a private `bloodify-` folder stays in the temporary folder.
@@ -176,7 +180,7 @@ node --test '**/*.test.ts'
 
 The second command needs Node, and `wasm-ld` from the `lld` package. It tests the Node version and compares the two. Tests that need Blood are skipped when it is not installed.
 
-`cli.test.ts`, `gate.test.ts` and `slug.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set. CI runs them on both, and on the npm package installed outside the repository.
+`cli.test.ts`, `gate.test.ts`, `slug.test.ts` and `function.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set. CI runs them on both, and all but the last on the npm package installed outside the repository. It also runs `tsc --project test/typescript-app`.
 
 ## License
 

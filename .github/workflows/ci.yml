@@ -39,7 +39,7 @@ jobs:
       - name: Run the shared tests on the Blood version, with nothing skipped
         run: |
           (cd blood && blood build -o "$RUNNER_TEMP/bloodify")
-          BLOODIFY_BIN="$RUNNER_TEMP/bloodify" node --test --test-reporter=tap test/cli.test.ts test/gate.test.ts test/slug.test.ts | tee blood.tap
+          BLOODIFY_BIN="$RUNNER_TEMP/bloodify" node --test --test-reporter=tap test/cli.test.ts test/gate.test.ts test/slug.test.ts test/function.test.ts | tee blood.tap
           grep -qx '# skipped 0' blood.tap
       - name: Pack the npm package and install it outside the repository
         run: |
@@ -78,6 +78,11 @@ jobs:
           (cd port && blood lint)
           "$RUNNER_TEMP/bloodify" record --inputs in.jsonl --out trace.jsonl -- node semsort.mjs
           "$RUNNER_TEMP/bloodify" check trace.jsonl --port port
+      # function.test.ts checks this port, and the file's behavior in an app.
+      - name: Lint the vary port, and check that a recorded function keeps its TypeScript type
+        run: |
+          (cd examples/vary/port && blood lint)
+          npx --yes --package typescript@6.0.3 tsc --project test/typescript-app
       - name: Gate the Blood version against the Node version
         working-directory: test/self
         run: |

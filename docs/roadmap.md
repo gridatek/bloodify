@@ -25,7 +25,7 @@ In this order. About a week. Let what we learn from real programs change this li
 | 3 | Porting loop | The agent ports, `check` checks, repeat until it passes | Covered by `check` and the skill |
 | 4 | `fuzz` | Tries changed copies of the recorded inputs on the original and the port | Done |
 | | [Speed comparison](speed.md) | Times the original against the port | Measured and dropped |
-| 5 | Single functions, JS/TS | Ports one function inside a running app | 2 to 4 days |
+| 5 | [Single functions, JS/TS](porting-a-function.md) | Ports one function inside a running app | Done |
 | 6 | `analyze` | Ranks what to port first | 0.5 to 1 day |
 | | `worth-it` | Estimates the gain before any porting | Not estimated |
 
@@ -34,6 +34,8 @@ In this order. About a week. Let what we learn from real programs change this li
 **Why the porting loop has no command:** the [skill](../skills/bloodify/SKILL.md) already has the agent repeat `check` until it passes. A loop on `gate` would tell the agent which held-out cases fail, and after enough rounds they would no longer be held out.
 
 **Why there is no speed comparison:** it would say "mostly startup" on every case recorded so far, and a general benchmark tool can time large inputs. [The measurements](speed.md) show how.
+
+**What single functions leave open:** `gate` does not test the `.wasm` file, `fuzz` cannot change JSON arguments in a useful way, and errors of your own classes are refused. Not planned yet.
 
 ### Gaps found in the first real port
 

@@ -16,7 +16,7 @@ It records what the original does, replays the same inputs against the port, and
 - **Main version: Blood**, in `blood/`. Checked on 0.0.30, no dependencies, no C code (`ffi`, `std.os.Libc`). Users build it from GitHub and need no Node.
 - **Reference: Node**, in `node/`. When the two differ, Blood is wrong unless `docs/blood-cli.md` lists the difference. A feature is done when both have it. It is also the npm package.
 - The Node version is TypeScript run directly by Node (22.18+), no runtime dependencies. Only `npm pack` builds it: `node/build.ts` strips the types into `dist/`, because Node does not run TypeScript in `node_modules`. Erasable syntax only: no enums, namespaces or parameter properties.
-- Tests: `blood test` in `blood/`, and `node --test '**/*.test.ts'`. Name `*.test.ts`, because a bare `node --test` also counts `test/bloodify.ts` as a passing test. `BLOODIFY_BIN=<program>` points `cli.test.ts`, `gate.test.ts` and `slug.test.ts` at another build of the CLI.
+- Tests: `blood test` in `blood/`, and `node --test '**/*.test.ts'`. Name `*.test.ts`, because a bare `node --test` also counts `test/bloodify.ts` as a passing test. `BLOODIFY_BIN=<program>` points `cli.test.ts`, `gate.test.ts`, `slug.test.ts` and `function.test.ts` at another build of the CLI.
 
 ## Layout
 
@@ -25,14 +25,17 @@ blood/           the main CLI, in Blood (docs/blood-cli.md): main args json file
 node/            the reference CLI, for Node: package.json, README.md for npm, build.ts
   src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts fuzz.ts gate.ts permissions.ts
   test/          its unit tests
-test/            tests that any version must pass: bin call-from-node cli gate slug template. bloodify.ts picks the program they run.
-                 versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other
+test/            tests that any version must pass: bin call-from-node cli function gate slug template. bloodify.ts picks the program they run.
+                 versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other.
+                 typescript-app/ is for function.test.ts, and CI type-checks it
 examples/slug/   slug.mjs in.jsonl held.jsonl port/
 examples/envcheck/  compares .env with .env.example: envcheck.mjs README.md in.jsonl fixtures/ port/, without held-out inputs
 examples/semsort/   sorts version numbers, ported by an agent with the skill: semsort.mjs README.md in.jsonl port/, without held-out inputs
+examples/vary/   one function of a web server: server.mjs append.mjs README.md original/ (someone else's code, keep its LICENSE) port/, without held-out inputs
 skills/bloodify/ SKILL.md, which takes an agent through a port
 examples/call-from-node/  an experiment: a Node program calls Blood through WebAssembly. call.mjs port/ (docs/calling-blood-from-node.md)
 templates/port/  starter port to copy, whose tests run on in-memory fakes
+templates/function/  for one function of a Node app (docs/porting-a-function.md): bloodify.mjs to copy into the app, and a starter port/
 ```
 
 In both versions, `run` spawns one case and captures its result, and diffing lives in `replay`.
@@ -92,6 +95,17 @@ Trace file, a header and then one case per line:
 
 Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 
+`templates/function/bloodify.mjs` writes the same format, with a function's arguments in `stdin` and its result in `stdout`, both as JSON.
+For a call that JSON cannot hold, it writes this line, and every command that reads the trace then exits 2 and lists those calls:
+
+```jsonl
+{"type":"refused","call":7,"why":"argument 2 is a Date"}
+```
+
+- `why` never holds a value or a field name, because both can be private.
+- A problem while recording must never change the app's own call, and must never leave a trace that could pass.
+- The trace's command runs the original from its own file. `load` exits 101 there, or `gate` would compare the port with itself.
+
 ## Blood facts (checked on 0.0.30, Linux x86-64)
 
 `bloodify doctor` checks these against the installed toolchain. Change both together.
@@ -111,6 +125,7 @@ Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 - Blood refuses a repeated field and says where it is, so `gate` adds a second `test_caps` to a copy of each manifest to find the first. `gate` checks this itself.
 - Blood exits 1 for most errors in a package, and 2 when its pinned `toolchain` is not installed or the manifest does not start with `Package` or `Workspace`.
   `gate` exits 2 whenever Blood does.
+- `std.json` writes the `f64` 5 as `5.0`. `number_text` in `blood/json.blood`, copied in `templates/function/port/number.blood`, writes it as JavaScript does. Not checked by `doctor`.
 - Omitted `caps` means no limit. `blood test` runs the tests of every workspace member, each under its own `caps`.
 - Exported FFI functions cannot use `fails`, and `@export` needs `ffi`, also for WebAssembly. Only `blood build` reports a missing `ffi`, not `blood check`.
 - `provide { std.sys.Host }` in `main` grants files, programs and the other `std.sys` host services without showing in `needs`.

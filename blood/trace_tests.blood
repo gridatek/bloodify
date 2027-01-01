@@ -42,6 +42,18 @@ test "stdin is optional in an input and required in a trace" {
     assert trace_error("$HEADER\n$changed") == "t:2: expected a trace case"
 }
 
+test "refused calls are listed before anything else that is wrong with the trace" {
+    let refused = "{\"type\":\"refused\",\"call\":7,\"why\":\"the result is a Date\"}"
+    let head = "t: some calls were refused while recording\n"
+    let advice = "To fix this, change the function or those calls, delete this trace and record again"
+    assert trace_error("$HEADER\n$CASE\n$refused") == "${head}call 7: the result is a Date\n$advice"
+    assert trace_error("$refused\n${refused.replace("7", "9")}")
+        == "${head}call 7: the result is a Date\ncall 9: the result is a Date\n$advice"
+    for (from_text, to) in [("7", "0"), ("7", "1.5"), ("7", "\"7\""), ("\"the result is a Date\"", "1")] {
+        assert trace_error("$HEADER\n$CASE\n${refused.replace(from_text, to)}") == "t:3: expected a trace case"
+    }
+}
+
 test "bad inputs name the file and line" {
     let good = "{\"args\":[],\"stdin\":\"\"}\n"
     for (line, message) in [

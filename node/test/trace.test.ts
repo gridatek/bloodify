@@ -47,6 +47,24 @@ test("stdin is optional in an input and required in a trace", () => {
   assert.throws(() => parseTrace(text, "t"), /t:2: expected a trace case/);
 });
 
+test("refused calls are listed before anything else that is wrong with the trace", () => {
+  const refused = '{"type":"refused","call":7,"why":"the result is a Date"}\n';
+  const message = (text: string) => {
+    try {
+      parseTrace(text, "t");
+    } catch (error) {
+      return (error as UsageError).message;
+    }
+  };
+  const listed = (calls: string) =>
+    `t: some calls were refused while recording\n${calls}To fix this, change the function or those calls, delete this trace and record again`;
+  assert.equal(message(formatTrace(trace) + refused), listed("call 7: the result is a Date\n"));
+  assert.equal(message(refused + refused.replace("7", "9")), listed("call 7: the result is a Date\ncall 9: the result is a Date\n"));
+  for (const [from, to] of [["7", "0"], ["7", "1.5"], ["7", '"7"'], ['"the result is a Date"', "1"]] as const) {
+    assert.equal(message(formatTrace(trace) + refused.replace(from, to)), "t:3: expected a trace case");
+  }
+});
+
 test("bad inputs name the file and line", () => {
   const good = '{"args":[],"stdin":""}\n';
   for (const [line, message] of [
