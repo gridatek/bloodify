@@ -28,3 +28,15 @@ It never prints values, because they may be secrets. Errors name the file and li
 - **Any other line is an error** (exit 2), such as `KEY` without `=`, or a quote that is never closed. Skipping it could hide a missing key.
 
 Missing keys come in the order of the example, then extra keys in the order of the `.env`. Options can come anywhere. For a file whose name starts with `-`, write `./-name`.
+
+## Check the port
+
+With `bloodify` on the `PATH`, in this folder:
+
+```sh
+bloodify record --inputs in.jsonl --out trace.jsonl -- node envcheck.mjs
+(cd port && blood test && blood build -o envcheck)
+bloodify replay trace.jsonl -- port/envcheck
+```
+
+There is no held-out file here. To run `gate`, bring your own, and add `--allow Fs` because the port reads files. All values in `fixtures` are fake.

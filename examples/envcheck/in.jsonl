@@ -20,6 +20,7 @@
 {"args":["--strict","fixtures/bad-key.env","fixtures/app.example"],"stdin":""}
 {"args":["--strict","fixtures/no-key.env","fixtures/app.example"],"stdin":""}
 {"args":["--strict","fixtures/unicode-key.env","fixtures/app.example"],"stdin":""}
+{"args":["--strict","fixtures/line-number.env","fixtures/app.example"],"stdin":""}
 {"args":["--strict","fixtures/quotes.env","fixtures/quotes.example"],"stdin":""}
 {"args":["--strict","fixtures/duplicates.env","fixtures/duplicates.example"],"stdin":""}
 {"args":["fixtures/app.env","fixtures/empty.env"],"stdin":""}

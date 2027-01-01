@@ -1,0 +1,174 @@
+namespace envcheck
+
+const USAGE: str = "usage: envcheck [--strict] <.env> <.env.example>"
+
+/// Why the files cannot be compared. Never holds anything from a line, because it may be a secret.
+struct EnvcheckError { message: str }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } { run()? }
+
+/// The whole program. It is apart from `main` because a test helper may not call `main`.
+pub fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let report = try { compare(std.os.args())? } catch {
+        EnvcheckError { message } => {
+            std.sys.Stdio.eprintln(message)
+            return 2
+        },
+    }
+    for line in report { std.sys.Stdio.write_out("$line\n")? }
+    if report.is_empty() { 0 } else { 1 }
+}
+
+/// One line for each key that differs.
+fn compare(args: [str]) -> Vec<str> needs { std.sys.Fs } fails { EnvcheckError } {
+    let strict = false
+    let files: Vec<str> = []
+    for arg in args {
+        if arg == "--strict" {
+            strict = true
+        } else if arg.starts_with("-") {
+            fail EnvcheckError { message: USAGE }
+        } else {
+            files.push(arg.clone())
+        }
+    }
+    if files.len() != 2 { fail EnvcheckError { message: USAGE } }
+
+    let actual = read_keys(files[0])?
+    let example = read_keys(files[1])?
+    let report: Vec<str> = []
+    for key in example.items_view() { if !actual.contains(key) { report.push("missing: $key") } }
+    if strict {
+        for key in actual.items_view() { if !example.contains(key) { report.push("extra: $key") } }
+    }
+    report
+}
+
+/// The keys in a file, each once, in the order they first appear.
+fn read_keys(file: str) -> Set<str> needs { std.sys.Fs } fails { EnvcheckError } {
+    let bytes = try { std.sys.Fs.read(file)? } catch {
+        std.sys.IoError { kind, .. } => fail EnvcheckError { message: "envcheck: cannot read $file: ${error_name(kind)}" },
+    }
+    let lines = split_lines(bytes)
+    let keys: Set<str> = Set.new()
+    let i: u64 = 0
+    while i < lines.len() {
+        let first = i
+        i += 1
+        let line = lines.view_of()[first].view_of()
+        if is_blank(line, 0) { continue }
+
+        let .Some(found) = find_key(line) else { fail problem(file, first, "expected KEY=value") }
+        keys.insert(std.text.from_utf8_lossy(line[found.start..found.end]))
+
+        if found.value == line.len() { continue }
+        let quote = line[found.value]
+        if quote != '"' && quote != '\'' && quote != '`' { continue }
+
+        // A quoted value can go on over several lines, which must not be read as keys.
+        let last = first
+        let from = found.value + 1
+        let end = closing_quote(line, from, quote)
+        while end is .None {
+            last += 1
+            if last == lines.len() { fail problem(file, first, "the quote is never closed") }
+            end = closing_quote(lines.view_of()[last], 0, quote)
+        }
+        if end is .Some(at) && !is_blank(lines.view_of()[last], at + 1) {
+            fail problem(file, last, "unexpected text after the closing quote")
+        }
+        i = last + 1
+    }
+    keys
+}
+
+fn problem(file: str, line: u64, what: str) -> EnvcheckError {
+    EnvcheckError { message: "envcheck: $file:${line + 1}: $what" }
+}
+
+/// Lines end with LF, CRLF or CR. Skips a byte order mark.
+fn split_lines(bytes: [u8]) -> Vec<Vec<u8>> {
+    let has_mark = bytes.len() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF
+    let start: u64 = if has_mark { 3 } else { 0 }
+    let out: Vec<Vec<u8>> = []
+    for i in start..bytes.len() {
+        if bytes[i] != '\n' && bytes[i] != '\r' { continue }
+        // The CR of a CRLF has already ended the line.
+        if !(bytes[i] == '\n' && i > 0 && bytes[i - 1] == '\r') { out.push(bytes[start..i].to_vec()) }
+        start = i + 1
+    }
+    out.push(bytes[start..].to_vec())
+    out
+}
+
+/// Where a line's key starts and ends, and where its value starts.
+@derive(Copy)
+struct Found { start: u64, end: u64, value: u64 }
+
+fn find_key(line: [u8]) -> Option<Found> {
+    let start = skip_spaces(line, 0)
+    let end = skip_key(line, start)
+    let equals = skip_spaces(line, end)
+    // `export` is itself the key in `export = 1`.
+    if line[start..end] == b"export" && equals > end && equals < line.len() && line[equals] != '=' {
+        start = equals
+        end = skip_key(line, start)
+        equals = skip_spaces(line, end)
+    }
+    if start == end || equals == line.len() || line[equals] != '=' { return .None }
+    .Some(Found { start, end, value: skip_spaces(line, equals + 1) })
+}
+
+fn skip_spaces(line: [u8], from: u64) -> u64 {
+    let i = from
+    while i < line.len() && (line[i] == ' ' || line[i] == '\t') { i += 1 }
+    i
+}
+
+fn skip_key(line: [u8], from: u64) -> u64 {
+    let i = from
+    while i < line.len() && is_key_byte(line[i]) { i += 1 }
+    i
+}
+
+fn is_key_byte(c: u8) -> bool {
+    (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '.' || c == '-'
+}
+
+/// Whether only spaces, tabs and a comment follow.
+fn is_blank(line: [u8], from: u64) -> bool {
+    let i = skip_spaces(line, from)
+    i == line.len() || line[i] == '#'
+}
+
+/// Where the value ends in this line. A backslash escapes the next character in double quotes only.
+fn closing_quote(line: [u8], from: u64, quote: u8) -> Option<u64> {
+    let i = from
+    while i < line.len() {
+        if line[i] == '\\' && quote == '"' {
+            i += 1
+        } else if line[i] == quote {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+/// The name Node prints for an error.
+fn error_name(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "ENOENT",
+        .Denied => "EACCES",
+        .NotDir => "ENOTDIR",
+        .IsDir => "EISDIR",
+        .NotPermitted => "EPERM",
+        .Invalid => "EINVAL",
+        .Other { code: 5 } => "EIO",
+        .Other { code: 6 } => "ENXIO",
+        .Other { code: 24 } => "EMFILE",
+        .Other { code: 36 } => "ENAMETOOLONG",
+        .Other { code: 40 } => "ELOOP",
+        other => "$other",
+    }
+}
