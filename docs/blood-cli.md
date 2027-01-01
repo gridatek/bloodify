@@ -1,6 +1,6 @@
 # Plan: move the CLI to Blood
 
-Rewrite `bloodify` in Blood, so that users need Blood but not Node. The Node version stays in `src/` as the reference until the Blood version has proved itself.
+Rewrite `bloodify` in Blood, so that users need Blood but not Node. The Node version stays in `src/`, as the reference and as the alternative to install from npm.
 
 ## Rules
 
@@ -8,6 +8,15 @@ Rewrite `bloodify` in Blood, so that users need Blood but not Node. The Node ver
 - The Node version is the original. When the two differ, the Blood version is wrong unless we agree otherwise.
 - Keep the Node version after the switch. If Blood has a bug, a judge written in Blood can share it with the port it judges.
 - No C code: no `ffi`, no `std.os.Libc`.
+
+## Two ways to install
+
+| Version | From | For |
+|---|---|---|
+| Blood (main) | GitHub | Anyone who has Blood. No Node needed. |
+| Node (alternative) | npm, `bloodify` | Anyone who prefers npm, or when a Blood release breaks the main one |
+
+Both must pass the shared tests, so a new feature is not done until both have it. `gate` and `doctor` need Blood installed in either version.
 
 ## Layout
 
@@ -26,7 +35,7 @@ One pull request each. Every step must leave CI green.
 2. **`run`.** Start here, because it is the riskiest part. If Blood cannot do what the table below needs, stop and report it.
 3. **`trace`, `replay`, `record`** and their commands.
 4. **`doctor`, `permissions`, `gate`.**
-5. **Switch.** CI runs the shared tests against both versions with nothing skipped. README documents the Blood version. Update CLAUDE.md (stack, layout).
+5. **Switch.** CI runs the shared tests against both versions with nothing skipped. README documents the Blood version first and npm as the alternative. Update CLAUDE.md (stack, layout).
 
 Also in step 3: record the Node version on a few `bloodify replay` command lines, and `gate` the Blood version on them with `--allow Fs --allow Process`. That is Bloodify checking its own port.
 
