@@ -1,0 +1,110 @@
+#!/usr/bin/env node
+import { readFileSync, writeFileSync } from "node:fs";
+import { parseArgs } from "node:util";
+import { doctor, formatChecks } from "./doctor.ts";
+import { record } from "./record.ts";
+import { formatResults, replay, summarize } from "./replay.ts";
+import { formatTrace, parseInputs, parseTrace, UsageError } from "./trace.ts";
+
+const USAGE = `usage:
+  bloodify doctor
+  bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
+  bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
+
+exit codes: 0 pass, 1 mismatch, 2 usage or toolchain error`;
+
+function main([verb, ...rest]: string[]): number {
+  switch (verb) {
+    case "doctor":
+      return runDoctor(rest);
+    case "record":
+      return runRecord(rest);
+    case "replay":
+      return runReplay(rest);
+    case "gate":
+      throw new UsageError("gate is not built yet");
+    case "-h":
+    case "--help":
+      console.log(USAGE);
+      return 0;
+    default:
+      throw new UsageError(verb === undefined ? USAGE : `unknown command "${verb}"\n${USAGE}`);
+  }
+}
+
+function runDoctor(argv: string[]): number {
+  parseArgs({ args: argv, options: {} });
+  const checks = doctor();
+  console.log(formatChecks(checks));
+  return checks.every((c) => c.status === "ok") ? 0 : 2;
+}
+
+function runRecord(argv: string[]): number {
+  const [args, cmd] = splitCommand(argv);
+  const { values } = parseArgs({
+    args,
+    options: {
+      inputs: { type: "string" },
+      out: { type: "string" },
+      env: { type: "string", multiple: true, default: [] },
+      timeout: { type: "string", default: "10000" },
+    },
+  });
+  const { inputs, out } = values;
+  if (inputs === undefined || out === undefined) throw new UsageError("record needs --inputs and --out");
+  const timeout_ms = Number(values.timeout);
+  if (!Number.isSafeInteger(timeout_ms) || timeout_ms <= 0) {
+    throw new UsageError("--timeout must be a positive number of milliseconds");
+  }
+  const env = Object.fromEntries(
+    values.env.map((name) => {
+      const value = process.env[name];
+      if (value === undefined) throw new UsageError(`--env ${name}: not set`);
+      return [name, value];
+    }),
+  );
+
+  const { trace, rejected } = record(parseInputs(readFileSync(inputs, "utf8"), inputs), { cmd, env, timeout_ms });
+  if (rejected.length > 0) {
+    console.error(`${rejected.join("\n")}\n${rejected.length} cases rejected, ${out} not written`);
+    return 1;
+  }
+  writeFileSync(out, formatTrace(trace));
+  console.log(`recorded ${trace.cases.length} cases to ${out}`);
+  return 0;
+}
+
+function runReplay(argv: string[]): number {
+  const [args, cmd] = splitCommand(argv);
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { ignore: { type: "string" }, json: { type: "boolean", default: false } },
+  });
+  const [file, ...extra] = positionals;
+  if (file === undefined || extra.length > 0) throw new UsageError("replay needs exactly one trace file");
+  if (values.ignore !== undefined && values.ignore !== "stderr") throw new UsageError("--ignore only takes stderr");
+
+  const results = replay(parseTrace(readFileSync(file, "utf8"), file), cmd, {
+    ignoreStderr: values.ignore === "stderr",
+  });
+  const summary = summarize(results);
+  console.log(values.json ? JSON.stringify(summary) : formatResults(results));
+  return summary.pass ? 0 : 1;
+}
+
+function splitCommand(argv: string[]): [args: string[], cmd: string[]] {
+  const at = argv.indexOf("--");
+  if (at < 0 || at === argv.length - 1) throw new UsageError("missing -- <cmd>");
+  return [argv.slice(0, at), argv.slice(at + 1)];
+}
+
+try {
+  process.exitCode = main(process.argv.slice(2));
+} catch (err) {
+  // Node would exit 1 on an uncaught error, which here means a mismatch.
+  process.exitCode = 2;
+  // Errors with a code come from parseArgs or the file system. Anything else is a bug and keeps its stack.
+  const expected = err instanceof UsageError || (err instanceof Error && "code" in err);
+  console.error(expected ? `bloodify: ${err.message}` : err);
+}

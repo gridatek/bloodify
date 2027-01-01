@@ -1,0 +1,9 @@
+{
+  "name": "bloodify",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "bin": { "bloodify": "src/cli.ts" },
+  "engines": { "node": ">=22.18" },
+  "scripts": { "test": "node --test" }
+}

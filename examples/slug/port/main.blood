@@ -1,0 +1,39 @@
+namespace slug
+
+/// Keep ASCII letters and digits, turn every other run of bytes into one `-`, and trim the ends.
+pub fn slugify(text: [u8], lower: bool) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let gap = false
+    for c in text {
+        let upper = c >= 'A' && c <= 'Z'
+        if upper || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+            if gap && !out.is_empty() {
+                out.push_byte('-')
+            }
+            gap = false
+            out.push_byte(if upper && lower { c + 32 } else { c })
+        } else {
+            gap = true
+        }
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let lower = false
+    for arg in std.os.args() {
+        if arg != "--lower" {
+            std.sys.Stdio.eprintln("slug: unknown option: $arg")
+            return 2
+        }
+        lower = true
+    }
+    let out = slugify(std.sys.Stdio.read_all_bytes(std.u64.MAX)?, lower)
+    if out.is_empty() {
+        std.sys.Stdio.eprintln("slug: empty result")
+        return 1
+    }
+    out.push_byte('\n')
+    std.sys.Stdio.write_out(out)?
+    0
+}

@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { decode, encode, formatTrace, parseInputs, parseTrace, UsageError } from "../src/trace.ts";
+import type { Trace } from "../src/trace.ts";
+
+const trace: Trace = {
+  header: { type: "header", v: 1, kind: "cli", cmd: ["node", "slug.mjs"], env: { TZ: "UTC" }, timeout_ms: 10000 },
+  cases: [
+    {
+      type: "case",
+      id: "c1",
+      args: ["--lower"],
+      stdin: "Hello World",
+      out: { exit: 0, stdout: "hello-world\n", stderr: { b64: "/w==" } },
+    },
+  ],
+};
+
+test("streams survive encoding byte for byte", () => {
+  for (const bytes of [[], [0x61, 0x0a], [0xef, 0xbb, 0xbf, 0x61], [0x00], [0xff, 0x61], [0xed, 0xa0, 0x80]]) {
+    assert.deepEqual(decode(encode(Buffer.from(bytes))), Buffer.from(bytes));
+  }
+  assert.equal(encode(Buffer.from("é\u2028")), "é\u2028");
+  assert.deepEqual(encode(Buffer.from([0xff])), { b64: "/w==" });
+});
+
+test("a trace is written as documented and read back", () => {
+  const text = formatTrace(trace);
+  assert.equal(
+    text,
+    '{"type":"header","v":1,"kind":"cli","cmd":["node","slug.mjs"],"env":{"TZ":"UTC"},"timeout_ms":10000}\n' +
+      '{"type":"case","id":"c1","args":["--lower"],"stdin":"Hello World","out":{"exit":0,"stdout":"hello-world\\n","stderr":{"b64":"/w=="}}}\n',
+  );
+  assert.deepEqual(parseTrace(text, "t"), trace);
+});
+
+test("inputs are parsed and blank lines skipped", () => {
+  assert.deepEqual(parseInputs('{"args":[],"stdin":"a"}\n\n{"args":["-x"],"stdin":{"b64":"/w=="}}\n', "in"), [
+    { args: [], stdin: "a" },
+    { args: ["-x"], stdin: { b64: "/w==" } },
+  ]);
+});
+
+test("bad inputs name the file and line", () => {
+  const good = '{"args":[],"stdin":""}\n';
+  for (const [line, message] of [
+    ["{", /^in:2: not valid JSON/],
+    ["null", /^in:2: expected/],
+    ['{"args":[]}', /^in:2: expected/],
+    ['{"args":[1],"stdin":""}', /^in:2: expected/],
+    ['{"args":[],"stdin":{"b64":"%%"}}', /^in:2: expected/],
+    ['{"args":[],"stdin":"","env":{}}', /^in:2: unknown key "env"/],
+  ] as const) {
+    assert.throws(() => parseInputs(good + line, "in"), (err) => err instanceof UsageError && message.test(err.message));
+  }
+});
+
+test("a file without cases is an error, not a pass", () => {
+  assert.throws(() => parseInputs("\n", "in"), /in: no cases/);
+  assert.throws(() => parseTrace("", "t"), /t: empty trace/);
+  assert.throws(() => parseTrace(JSON.stringify(trace.header), "t"), /t: no cases/);
+});
+
+test("a trace from another version or kind is refused", () => {
+  for (const change of [{ v: 2 }, { kind: "http" }, { cmd: [] }, { env: { A: 1 } }, { timeout_ms: 0 }]) {
+    assert.throws(() => parseTrace(JSON.stringify({ ...trace.header, ...change }), "t"), /^Error: t:1: expected/);
+  }
+});

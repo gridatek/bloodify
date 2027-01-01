@@ -1,0 +1,109 @@
+import { isUtf8 } from "node:buffer";
+
+/** Text when the bytes are valid UTF-8, base64 otherwise. */
+export type Stream = string | { b64: string };
+export type Input = { args: string[]; stdin: Stream };
+export type Output = { exit: number; stdout: Stream; stderr: Stream };
+export type Header = {
+  type: "header";
+  v: 1;
+  kind: "cli";
+  cmd: string[];
+  env: Record<string, string>;
+  timeout_ms: number;
+};
+export type Case = { type: "case"; id: string } & Input & { out: Output };
+export type Trace = { header: Header; cases: Case[] };
+
+/** Bad arguments, files or commands. The CLI prints the message and exits 2. */
+export class UsageError extends Error {}
+
+export function encode(bytes: Buffer): Stream {
+  return isUtf8(bytes) ? bytes.toString() : { b64: bytes.toString("base64") };
+}
+
+export function decode(stream: Stream): Buffer {
+  return typeof stream === "string" ? Buffer.from(stream) : Buffer.from(stream.b64, "base64");
+}
+
+export function parseInputs(text: string, file: string): Input[] {
+  const inputs = parseLines(text, file).map(({ at, value }) => {
+    expect(isInput(value), at, '{"args":[...],"stdin":...}');
+    // A dropped key would look recorded when it never was.
+    const extra = Object.keys(value).find((key) => key !== "args" && key !== "stdin");
+    if (extra !== undefined) throw new UsageError(`${at}: unknown key "${extra}"`);
+    return value;
+  });
+  if (inputs.length === 0) throw new UsageError(`${file}: no cases`);
+  return inputs;
+}
+
+export function parseTrace(text: string, file: string): Trace {
+  const [first, ...rest] = parseLines(text, file);
+  if (first === undefined) throw new UsageError(`${file}: empty trace`);
+  const header = first.value;
+  expect(isHeader(header), first.at, "a v1 cli trace header");
+  const cases = rest.map(({ at, value }) => {
+    expect(isCase(value), at, "a trace case");
+    return value;
+  });
+  if (cases.length === 0) throw new UsageError(`${file}: no cases`);
+  return { header, cases };
+}
+
+export function formatTrace({ header, cases }: Trace): string {
+  return [header, ...cases].map((line) => JSON.stringify(line) + "\n").join("");
+}
+
+function parseLines(text: string, file: string): { at: string; value: unknown }[] {
+  return text.split("\n").flatMap((line, i) => {
+    if (line.trim() === "") return [];
+    const at = `${file}:${i + 1}`;
+    try {
+      return [{ at, value: JSON.parse(line) as unknown }];
+    } catch {
+      throw new UsageError(`${at}: not valid JSON`);
+    }
+  });
+}
+
+function expect(ok: boolean, at: string, what: string): asserts ok {
+  if (!ok) throw new UsageError(`${at}: expected ${what}`);
+}
+
+const isObject = (x: unknown): x is Record<string, unknown> =>
+  typeof x === "object" && x !== null && !Array.isArray(x);
+
+const isStrings = (x: unknown): x is string[] =>
+  Array.isArray(x) && x.every((item) => typeof item === "string");
+
+const isStream = (x: unknown): x is Stream =>
+  typeof x === "string" ||
+  (isObject(x) &&
+    typeof x.b64 === "string" &&
+    // Buffer.from skips bad base64 instead of failing.
+    Buffer.from(x.b64, "base64").toString("base64") === x.b64);
+
+const isInput = (x: unknown): x is Input => isObject(x) && isStrings(x.args) && isStream(x.stdin);
+
+const isHeader = (x: unknown): x is Header =>
+  isObject(x) &&
+  x.type === "header" &&
+  x.v === 1 &&
+  x.kind === "cli" &&
+  isStrings(x.cmd) &&
+  x.cmd.length > 0 &&
+  isObject(x.env) &&
+  isStrings(Object.values(x.env)) &&
+  Number.isSafeInteger(x.timeout_ms) &&
+  (x.timeout_ms as number) > 0;
+
+const isCase = (x: unknown): x is Case =>
+  isObject(x) &&
+  x.type === "case" &&
+  typeof x.id === "string" &&
+  isObject(x.out) &&
+  Number.isInteger(x.out.exit) &&
+  isStream(x.out.stdout) &&
+  isStream(x.out.stderr) &&
+  isInput(x);
