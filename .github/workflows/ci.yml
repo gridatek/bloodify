@@ -99,6 +99,19 @@ jobs:
           (cd port && blood lint)
           "$RUNNER_TEMP/bloodify" record --inputs in.jsonl --out trace.jsonl --env COWSAY_COWS -- node node_modules/cowsay/cli.js
           "$RUNNER_TEMP/bloodify" check trace.jsonl --port port --allow Fs
+      - name: Check the hexyl port, a Rust tool
+        working-directory: examples/hexyl
+        run: |
+          curl -fsSLO https://github.com/sharkdp/hexyl/releases/download/v0.17.0/hexyl-v0.17.0-x86_64-unknown-linux-musl.tar.gz
+          echo "82b374b800cc965f4116b9d5d6a50394945170d4f65b9ef6ced3b82b014de8a6  hexyl-v0.17.0-x86_64-unknown-linux-musl.tar.gz" | sha256sum -c
+          tar -xzf hexyl-*.tar.gz
+          git clone --depth 1 --branch v0.17.0 https://github.com/sharkdp/hexyl hexyl-src
+          node make-inputs.mjs
+          hexyl=hexyl-v0.17.0-x86_64-unknown-linux-musl/hexyl
+          "$RUNNER_TEMP/bloodify" record --inputs in.jsonl --out trace.jsonl -- $hexyl
+          "$RUNNER_TEMP/bloodify" check trace.jsonl --port port --allow Fs
+          "$RUNNER_TEMP/bloodify" record --inputs in-usage.jsonl --out trace-usage.jsonl -- $hexyl
+          "$RUNNER_TEMP/bloodify" check trace-usage.jsonl --port port --allow Fs --ignore stderr
       # function.test.ts checks this port, and the file's behavior in an app.
       - name: Lint the vary port, and check that a recorded function keeps its TypeScript type
         run: |

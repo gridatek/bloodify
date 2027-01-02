@@ -33,6 +33,8 @@ examples/envcheck/  compares .env with .env.example: envcheck.mjs README.md in.j
 examples/semsort/   sorts version numbers, ported by an agent with the skill: semsort.mjs README.md in.jsonl port/, without held-out inputs
 examples/cowsay/  the npm cowsay 1.6.0, ported with the skill: README.md in.jsonl fixtures/ port/, without held-out inputs. Its drawings and code stay out of the
                  repository, also as a trace: install it with npm
+examples/hexyl/  the Rust tool hexyl 0.17.0, ported by an agent that `bloodify port` started: README.md make-inputs.mjs port-notes.md LICENSE-hexyl port/,
+                 without held-out inputs. make-inputs.mjs writes the inputs, and needs hexyl's source
 examples/vary/   one function of a web server: server.mjs append.mjs README.md original/ (someone else's code, keep its LICENSE) port/, without held-out inputs
 skills/bloodify/ SKILL.md, which takes an agent through a port
 examples/call-from-node/  an experiment: a Node program calls Blood through WebAssembly. call.mjs port/ (docs/calling-blood-from-node.md)

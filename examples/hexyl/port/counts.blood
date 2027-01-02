@@ -1,0 +1,130 @@
+namespace hexyl
+
+/// A number that Rust would not parse, with Rust's message.
+struct BadInteger { why: str }
+
+/// A byte count that hexyl refuses: its message, then what caused it.
+struct BadCount { messages: Vec<str> }
+
+@derive(Copy) struct Offset { value: i64, from_end: bool }
+
+const TOO_LARGE: str = "number too large to fit in target type"
+const INVALID_DIGIT: str = "invalid digit found in string"
+const NO_CHARACTERS: str = "no character data found, did you forget to write it?"
+const NO_DIGITS: str = "no digits found after sign, did you forget to write them?"
+const OVERFLOW: str = "count multiplied by the unit overflowed a signed 64-bit integer; are you sure it should be that big?"
+
+fn bad(message: str) -> BadCount { BadCount { messages: [message.clone()] } }
+fn bad_number(why: str) -> BadCount { BadCount { messages: ["failed to parse integer part", why.clone()] } }
+
+/// The value of digits without a sign, up to `max`. Like Rust, it reports whichever problem comes first.
+fn parse_digits(s: [u8], radix: u64, max: u64) -> u64 fails { BadInteger } {
+    if s.len() == 0 { fail BadInteger { why: "cannot parse integer from empty string" } }
+    let n: u64 = 0
+    for c in s {
+        let digit: u64 = match c {
+            b if b >= '0' && b <= '9' => (b - '0').to_u64(),
+            b if b >= 'a' && b <= 'f' => (b - 'a').to_u64() + 10,
+            b if b >= 'A' && b <= 'F' => (b - 'A').to_u64() + 10,
+            _ => 99,
+        }
+        if digit >= radix { fail BadInteger { why: INVALID_DIGIT } }
+        if n > max / radix || n * radix > max - digit { fail BadInteger { why: TOO_LARGE } }
+        n = n * radix + digit
+    }
+    n
+}
+
+/// Rust's `str::parse::<u64>`, which allows a `+`.
+fn parse_u64(s: str) -> u64 fails { BadInteger } { parse_unsigned(s, std.u64.MAX)? }
+
+fn parse_unsigned(s: str, max: u64) -> u64 fails { BadInteger } {
+    if s == "+" { fail BadInteger { why: INVALID_DIGIT } }
+    parse_digits(if s.starts_with("+") { s[1..] } else { s }, 10, max)?
+}
+
+fn parse_i64(digits: str, radix: u64) -> i64 fails { BadCount } {
+    try { parse_digits(digits, radix, std.i64.MAX.to_u64())?.to_i64() } catch { BadInteger { why } => fail bad_number(why) }
+}
+
+/// A number after `0x`, or `.None` without that prefix.
+fn parse_hex(s: str) -> Option<i64> fails { BadCount } {
+    if !s.starts_with("0x") { return .None }
+    let digits = s[2..]
+    if digits.starts_with("+") || digits.starts_with("-") {
+        if digits.len() == 1 { fail bad(NO_DIGITS) }
+        fail bad("found '${digits[..1]}' sign after hex prefix (\"0x\"); signs should go before it")
+    }
+    .Some(parse_i64(digits, 16)?)
+}
+
+/// Bytes in a unit. `.None` in `.Some` is a block, whose size depends on `--block-size`.
+fn unit_size(unit: str) -> Option<Option<i64>> {
+    // The Kelvin sign is the only other character whose lower case is a letter of a unit.
+    match std.text.ascii_lower_str(unit.replace("\u{212A}", "k")) {
+        "" => .Some(.Some(1)),
+        "kb" => .Some(.Some(1000)),
+        "mb" => .Some(.Some(1000000)),
+        "gb" => .Some(.Some(1000000000)),
+        "tb" => .Some(.Some(1000000000000)),
+        "kib" => .Some(.Some(1024)),
+        "mib" => .Some(.Some(1048576)),
+        "gib" => .Some(.Some(1073741824)),
+        "tib" => .Some(.Some(1099511627776)),
+        "block" | "blocks" => .Some(.None),
+        _ => .None,
+    }
+}
+
+/// A decimal number and the size of its unit.
+fn parse_number_and_unit(s: str) -> (i64, Option<i64>) fails { BadCount } {
+    if s.is_empty() { fail bad(NO_CHARACTERS) }
+    let split: u64 = 0
+    while split < s.len() && s.byte(split) >= '0' && s.byte(split) <= '9' { split = split + 1 }
+    let unit = s[split..]
+    let .Some(size) = unit_size(unit) else {
+        if split == 0 { fail bad("${debug_str(unit)} is not of the expected form <pos-integer>[<unit>]") }
+        fail bad("invalid unit ${debug_str(unit)}")
+    }
+    if split == 0 { fail bad("${debug_str(unit)} is a valid unit, but an integer should come before it") }
+    (parse_i64(s[..split], 10)?, size)
+}
+
+fn multiply(n: i64, size: i64) -> i64 fails { BadCount } {
+    if n > std.i64.MAX / size { fail bad(OVERFLOW) }
+    n * size
+}
+
+/// A value of `--length`, `--skip` or `--display-offset`.
+fn parse_offset(s: str, block_size: i64) -> Offset fails { BadCount } {
+    if s.is_empty() { fail bad(NO_CHARACTERS) }
+    let from_end = s.starts_with("-")
+    let signed = from_end || s.starts_with("+")
+    if signed && s.len() == 1 { fail bad(NO_DIGITS) }
+    let rest = if signed { s[1..] } else { s[..] }
+    if parse_hex(rest)? is .Some(value) { return Offset { value, from_end } }
+    let (n, size) = parse_number_and_unit(rest)?
+    Offset { value: multiply(n, size ?? block_size)?, from_end }
+}
+
+/// An offset that may not be negative.
+fn parse_count(s: str, block_size: i64) -> u64 fails { BadCount } {
+    let offset = parse_offset(s, block_size)?
+    if offset.from_end {
+        fail bad("negative offset specified, but only positive offsets (counts) are accepted in this context")
+    }
+    offset.value.to_u64()
+}
+
+/// hexyl's own error, as anyhow prints it: a message and its causes.
+fn failed(message: str, causes: [str]) -> Stop {
+    let text = "Error: $message"
+    if causes.len() > 0 { text.push("\n\nCaused by:") }
+    for i in 0..causes.len() {
+        text.push("\n    ")
+        if causes.len() > 1 { text.push("$i: ") }
+        text.push(causes[i])
+    }
+    text.push("\n")
+    Stop { code: 1, message: text }
+}

@@ -1,0 +1,390 @@
+namespace hexyl
+
+@derive(Copy, Eq) enum Base { Binary, Octal, Decimal, Hexadecimal }
+
+fn Base.digits(b: Base) -> u64 {
+    match b {
+        .Binary => 8,
+        .Octal | .Decimal => 3,
+        .Hexadecimal => 2,
+    }
+}
+
+/// What to do with lines that repeat one byte.
+@derive(Copy, Eq) enum Squeezer { Print, Delete, Ignore, Disabled }
+
+struct Printer {
+    out: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// Position of the line, without `display_offset`.
+    index: u64 = 0,
+    display_offset: u64,
+    show_color: bool,
+    show_characters: bool,
+    show_position: bool,
+    border: BorderStyle,
+    panels: u64,
+    group_size: u64,
+    base_digits: u64,
+    little_endian: bool,
+    squeezer: Squeezer,
+    squeeze_byte: u8 = 0,
+    palette: Palette,
+    /// The byte whose color is on.
+    color: Option<u64> = .None,
+    hex: Vec<str>,
+    characters: Vec<str>,
+}
+
+/// Write out what is buffered.
+fn Printer.flush(mut p: Printer) needs { std.sys.Stdio } fails { Stop } {
+    if p.out.len() == 0 { return }
+    try { std.sys.Stdio.write_out_no_sigpipe(p.out)? } catch { std.sys.IoError { kind, .. } => fail io_failed(kind) }
+    p.out.clear()
+}
+
+fn Printer.put(mut p: Printer, s: str) needs { std.sys.Stdio } fails { Stop } {
+    p.out.push_str(s)
+    if p.out.len() >= 8192 { p.flush()? }
+}
+
+fn digits_of(b: u8, base: Base) -> str {
+    let n = b.to_u64()
+    let (radix, width): (u64, u64) = match base {
+        .Binary => (2, 8),
+        .Octal => (8, 3),
+        .Decimal => (10, 3),
+        .Hexadecimal => (16, 2),
+    }
+    let out = ""
+    let place: u64 = 1
+    for i in 1..width { place = place * radix }
+    while place > 0 {
+        out.push_byte("0123456789abcdef".byte(n / place % radix))
+        place = place / radix
+    }
+    out
+}
+
+/// The character at `b` in a table of 16 rows.
+fn table_character(table: [str], b: u8) -> str {
+    let row = table[(b >> 4).to_u64()]
+    let column = b & 15
+    for c in row.chars() {
+        if column == 0 { return std.text.from_scalar(c) }
+        column = column - 1
+    }
+    ""
+}
+
+fn character_of(b: u8, table: CharacterTable) -> str {
+    match table {
+        .Cp1047 => return table_character(CP1047, b),
+        .Cp437 => return table_character(CP437, b),
+        _ => {},
+    }
+    if b == ' ' || is_graphic(b) { return std.text.from_scalar(b.to_u32()) }
+    if table is .Ascii { return "." }
+    if b == 0 { return "⋄" }
+    if table is .Default {
+        if b >= 0x80 { return "×" }
+        return if is_space(b) { "_" } else { "•" }
+    }
+    match b {
+        9 => "→",
+        10 => "↵",
+        13 => "←",
+        _ => {
+            // Bits 0 to 7 go to these dots of the Braille block.
+            let places = [0u32, 3, 1, 4, 2, 5, 6, 7]
+            let dots: u32 = 0
+            for i in 0u32..8 { dots = dots | (((b.to_u32() >> i) & 1) << places[i.to_u64()]) }
+            std.text.from_scalar(0x2800 + dots)
+        },
+    }
+}
+
+fn Printer.outer(p: Printer) -> str {
+    match p.border {
+        .Unicode => "│",
+        .Ascii => "|",
+        .None => " ",
+    }
+}
+
+fn Printer.inner(p: Printer) -> str {
+    match p.border {
+        .Unicode => "┊",
+        .Ascii => "|",
+        .None => " ",
+    }
+}
+
+/// Columns of one panel of bytes: a space, then each group and a space.
+fn Printer.panel_width(p: Printer) -> u64 { 1 + (p.base_digits * p.group_size + 1) * (8 / p.group_size) }
+
+fn Printer.print_border(mut p: Printer, left: str, separator: str, right: str) needs { std.sys.Stdio } fails { Stop } {
+    let (line, l, s, r) = match p.border {
+        .Unicode => ("─", left.clone(), separator.clone(), right.clone()),
+        .Ascii => ("-", "+", "+", "+"),
+        .None => return,
+    }
+    let eight = std.text.repeat(line, 8)
+    let panel = std.text.repeat(line, p.panel_width())
+    p.put(l)?
+    if p.show_position {
+        p.put(eight)?
+        p.put(s)?
+    }
+    for i in 1..p.panels {
+        p.put(panel)?
+        p.put(s)?
+    }
+    p.put(panel)?
+    if p.show_characters {
+        p.put(s)?
+        for i in 1..p.panels {
+            p.put(eight)?
+            p.put(s)?
+        }
+        p.put(eight)?
+    }
+    p.put(r)?
+    p.put("\n")?
+}
+
+fn Printer.print_header(mut p: Printer) needs { std.sys.Stdio } fails { Stop } { p.print_border("┌", "┬", "┐")? }
+fn Printer.print_footer(mut p: Printer) needs { std.sys.Stdio } fails { Stop } { p.print_border("└", "┴", "┘")? }
+
+fn Printer.reset_color(mut p: Printer) needs { std.sys.Stdio } fails { Stop } {
+    if p.show_color { p.put(COLOR_RESET)? }
+}
+
+fn Printer.set_color(mut p: Printer, b: u8) {
+    if !p.show_color { return }
+    let same = p.palette.same_as[b.to_u64()]
+    if p.color is .Some(on) && on == same { return }
+    p.out.push_str(p.palette.bytes[same])
+    p.color = .Some(same)
+}
+
+@overflow(wrap)
+fn Printer.position(p: Printer) -> u64 { p.index + p.display_offset }
+
+fn Printer.print_position(mut p: Printer) needs { std.sys.Stdio } fails { Stop } {
+    p.put(p.outer())?
+    if p.show_color { p.out.push_str(p.palette.offset) }
+    if !p.show_position { return }
+    if p.squeezer is .Print {
+        p.put("*")?
+        p.reset_color()?
+        p.put("       ")?
+    } else {
+        let position = p.position()
+        // Whole bytes, and at least four.
+        let digits: u64 = 8
+        while digits < 16 && (position >> (digits * 4)) != 0 { digits = digits + 2 }
+        push_hex_digits(mut p.out, position, digits)
+        p.reset_color()?
+    }
+    p.put(p.outer())?
+}
+
+/// Print byte `i` of a line, and what ends its panel.
+fn Printer.print_byte(mut p: Printer, i: u64, b: u8) needs { std.sys.Stdio } fails { Stop } {
+    match p.squeezer {
+        .Print => {
+            if !p.show_position && i == 0 {
+                if p.show_color { p.out.push_str(p.palette.offset) }
+                p.out.push_str(p.characters[0x2a])
+                p.reset_color()?
+            } else if i % p.group_size == 0 {
+                p.put(" ")?
+            }
+            for k in 0..p.base_digits { p.put(" ")? }
+        },
+        .Delete => p.put("   ")?,
+        .Ignore | .Disabled => {
+            if i % p.group_size == 0 { p.put(" ")? }
+            p.set_color(b)
+            p.out.push_str(p.hex[b.to_u64()])
+        },
+    }
+    if i % 8 == 7 {
+        p.color = .None
+        p.reset_color()?
+        p.put(" ")?
+        p.put(if i == p.line_size() - 1 { p.outer() } else { p.inner() })?
+    }
+}
+
+/// Print character `i` of a line, and what ends its panel.
+fn Printer.print_character(mut p: Printer, i: u64, b: u8) needs { std.sys.Stdio } fails { Stop } {
+    if p.squeezer is .Print | .Delete {
+        p.put(" ")?
+    } else {
+        p.set_color(b)
+        p.out.push_str(p.characters[b.to_u64()])
+    }
+    if i % 8 == 7 {
+        p.color = .None
+        p.reset_color()?
+        p.put(if i == p.line_size() - 1 { p.outer() } else { p.inner() })?
+    }
+}
+
+fn Printer.print_bytes(mut p: Printer, line: [u8]) needs { std.sys.Stdio } fails { Stop } {
+    let n = line.len()
+    for i in 0..n {
+        let from = i
+        if p.little_endian {
+            let start = i - i % p.group_size
+            let end = std.num.min(start + p.group_size, n)
+            from = end - 1 - (i - start)
+        }
+        p.print_byte(i, line[from])?
+    }
+}
+
+fn Printer.print_characters(mut p: Printer, line: [u8]) needs { std.sys.Stdio } fails { Stop } {
+    for i in 0..line.len() { p.print_character(i, line[i])? }
+}
+
+/// Bytes in a line. A huge `--panels` overflows it, as in hexyl.
+@overflow(wrap)
+fn Printer.line_size(p: Printer) -> u64 { p.panels * 8 }
+
+@overflow(wrap)
+fn Printer.next_line(mut p: Printer) { p.index = p.index + p.panels * 8 }
+
+fn all_equal(line: [u8], b: u8) -> bool {
+    for x in line { if x != b { return false } }
+    true
+}
+
+/// Print the whole input.
+fn Printer.print_all(mut p: Printer, source: Source, mut reader: Reader) needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    let size = p.line_size()
+    let empty = true
+    // When a read fails, hexyl goes on and prints this line again, for ever.
+    let line = std.bytes.Bytes.new()
+    let next = std.bytes.Bytes.new()
+    // The last line, when it is not full. hexyl also prints one without bytes after squeezed lines.
+    let has_rest = false
+    while true {
+        next.clear()
+        let n: Option<u64> = try { .Some(reader.read(source, mut next, size)?) } catch { std.sys.IoError { .. } => .None }
+        if n is .Some(got) {
+            if got == 0 {
+                if p.squeezer is .Delete {
+                    line.clear()
+                    has_rest = true
+                }
+                break
+            }
+            if got < size {
+                if empty { p.print_header()? }
+                empty = false
+                while next.len() < size {
+                    let more: Option<u64> = try { .Some(reader.read(source, mut next, size - next.len())?) } catch {
+                        std.sys.IoError { .. } => .None,
+                    }
+                    if more is .Some(0) {
+                        has_rest = true
+                        break
+                    }
+                }
+            }
+            std.mem.swap(mut line, mut next)
+            if has_rest { break }
+        } else if line.len() < size {
+            line.resize(size, 0)
+        }
+        if empty { p.print_header()? }
+
+        if p.squeezer is .Print | .Delete {
+            if !all_equal(line, p.squeeze_byte) {
+                p.squeezer = .Ignore
+            } else if p.squeezer is .Delete {
+                p.next_line()
+                continue
+            }
+        }
+        p.print_position()?
+        p.print_bytes(line)?
+        if p.show_characters { p.print_characters(line)? }
+        p.put("\n")?
+        if empty { p.flush()? }
+        empty = false
+        p.next_line()
+
+        if p.squeezer is .Print { p.squeezer = .Delete }
+        if p.squeezer is .Ignore && all_equal(line, line.view_of()[0]) {
+            p.squeezer = .Print
+            p.squeeze_byte = line.view_of()[0]
+        }
+    }
+
+    if empty {
+        p.print_no_content()?
+    } else if has_rest {
+        p.squeezer = .Ignore
+        p.print_position()?
+        p.print_bytes(line)?
+        p.squeezer = .Print
+        for i in line.len()..size { p.print_byte(i, 0)? }
+        if p.show_characters {
+            p.squeezer = .Ignore
+            p.print_characters(line)?
+            p.squeezer = .Print
+            for i in line.len()..size { p.print_character(i, 0)? }
+        }
+        p.put("\n")?
+    }
+    p.print_footer()?
+    p.flush()?
+}
+
+/// What an empty input shows: always two panels of hexadecimal size, and the Unicode border.
+fn Printer.print_no_content(mut p: Printer) needs { std.sys.Stdio } fails { Stop } {
+    p.base_digits = 2
+    p.print_header()?
+    if p.show_position { p.put("│        ")? }
+    let width = p.panel_width()
+    let text = "│ "
+    text.push_pad_end("No content", width - 1, std.text.Char(' '))
+    text.push("│")
+    text.push_pad_start("│", width + 1, std.text.Char(' '))
+    if p.show_characters { text.push("        │        │") }
+    text.push("\n")
+    p.put(text)?
+}
+
+/// Print the input as the body of a C array. With a name, also print the declarations around it.
+fn Printer.print_include(mut p: Printer, source: Source, mut reader: Reader, name: Option<str>)
+    needs { std.sys.Fs, std.sys.Stdio } fails { Stop } {
+    let variable = ""
+    if name is .Some(text) {
+        for c in text.chars() { if is_alphanumeric(c) { variable.push_char(c) } else { variable.push("_") } }
+        p.put("unsigned char $variable[] = {\n")?
+    }
+    let total: u64 = 0
+    let chunk = std.bytes.Bytes.new()
+    while true {
+        chunk.clear()
+        let n = try { reader.read(source, mut chunk, 1024)? } catch {
+            std.sys.IoError { kind, .. } => {
+                p.flush()?
+                fail io_failed(kind)
+            },
+        }
+        if n == 0 { break }
+        for b in chunk.view_of() {
+            p.put(if total % 12 != 0 { ", 0x" } else if total > 0 { ",\n  0x" } else { "  0x" })?
+            p.out.push_str(p.hex[b.to_u64()])
+            total = total + 1
+        }
+    }
+    p.put("\n")?
+    if name.is_some() { p.put("};\nunsigned int ${variable}_len = $total;\n")? }
+    p.flush()?
+}

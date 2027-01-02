@@ -1,0 +1,9 @@
+/hexyl-*/
+/hexyl-*.tar.gz
+/hexyl-src/
+/fixtures/
+/in.jsonl
+/in-usage.jsonl
+/in-env.jsonl
+/trace*.jsonl
+/port/hexyl

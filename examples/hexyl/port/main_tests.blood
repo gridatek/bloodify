@@ -1,0 +1,160 @@
+namespace hexyl
+
+/// A process without a terminal.
+layer NoTty: std.sys.Tty {
+    fn winsize(_fd: std.os.Fd) -> std.sys.Winsize fails { std.sys.IoError } { fail std.sys.IoError { kind: .Invalid, path: "" } }
+    fn raw_mode(_fd: std.os.Fd) -> std.sys.TtyMode fails { std.sys.IoError } { fail std.sys.IoError { kind: .Invalid, path: "" } }
+    fn restore(_fd: std.os.Fd, _mode: std.sys.TtyMode) fails { std.sys.IoError } { fail std.sys.IoError { kind: .Invalid, path: "" } }
+}
+
+/// In-memory stand-ins for what `run` needs. Each `provide { Fakes }` starts them empty.
+layer Fakes = { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture, NoTty }
+
+struct Out { exit: u8, stdout: str, stderr: str }
+
+/// Run the port once. Call it once per `provide`, because the fakes keep their state.
+fn run_case(args: Vec<str>, stdin: [u8]) -> Out
+    needs { std.sys.Env, std.sys.Env.TestControl, std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl, std.sys.Tty }
+    fails { std.Malformed } {
+    for arg in args { std.sys.Env.Test.push_arg(arg) }
+    std.sys.Stdio.Capture.feed(stdin)
+    let exit = run()
+    Out { exit, stdout: std.sys.Stdio.Capture.stdout_text()?, stderr: std.sys.Stdio.Capture.stderr_text()? }
+}
+
+test "an empty input" {
+    provide { Fakes } {
+        let out = run_case([], b"")?
+        assert out.exit == 0
+        assert out.stderr == ""
+        assert out.stdout == "┌────────┬─────────────────────────┬─────────────────────────┬────────┬────────┐
+│        │ No content              │                         │        │        │
+└────────┴─────────────────────────┴─────────────────────────┴────────┴────────┘
+"
+    }
+}
+
+test "a short line, without colors" {
+    provide { Fakes } {
+        let out = run_case(["--color=never", "--border=ascii"], b"hi \xFF\x00")?
+        assert out.stdout == "+--------+-------------------------+-------------------------+--------+--------+
+|00000000| 68 69 20 ff 00          |                         |hi ×⋄   |        |
++--------+-------------------------+-------------------------+--------+--------+
+"
+    }
+}
+
+test "repeated lines are squeezed, and the last line has its position" {
+    provide { Fakes } {
+        let out = run_case(["--color=never", "--border=none", "--panels=1", "--no-characters"], std.Vec.filled<u8>(40, 0))?
+        assert out.stdout == " 00000000  00 00 00 00 00 00 00 00  
+ *                                  
+ 00000028                           
+"
+    }
+}
+
+test "groups in little endian" {
+    provide { Fakes } {
+        let out = run_case(["-peg4", "--panels=1"], b"abcdef")?
+        assert out.stdout == "  64636261 6665      \n"
+    }
+}
+
+test "colors change only when they must" {
+    provide { Fakes } {
+        std.sys.Env.Test.set("HEXYL_COLOR_ASCII_PRINTABLE", "#+1ff00")
+        let out = run_case(["-p", "--color=force", "--panels=1"], b"ab\x00")?
+        assert out.stdout == " \u{1b}[90m \u{1b}[38;2;1;255;0m61 62 \u{1b}[90m00               \u{1b}[39m  \n"
+    }
+}
+
+test "C include of a file" {
+    provide { Fakes } {
+        std.sys.Fs.write("a-b.txt", b"0123456789abcd")?
+        let out = run_case(["-i", "a-b.txt"], b"")?
+        assert out.stdout == "unsigned char a_b_txt[] = {
+  0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x61, 0x62,
+  0x63, 0x64
+};
+unsigned int a_b_txt_len = 14;
+"
+    }
+}
+
+test "skip from the end of a file, and not of stdin" {
+    provide { Fakes } {
+        std.sys.Fs.write("f", b"0123456789")?
+        let out = run_case(["-p", "--panels=1", "--skip=-3", "-n2", "f"], b"")?
+        assert out.stdout == "  37 38                    \n"
+    }
+    provide { Fakes } {
+        let out = run_case(["--skip=-3"], b"0123456789")?
+        assert out.exit == 1
+        assert out.stderr.starts_with("Error: Failed to jump to the desired input position.")
+    }
+}
+
+test "errors have their causes" {
+    provide { Fakes } {
+        let out = run_case(["--length=0xg\u{301}"], b"")?
+        assert out.exit == 1
+        assert out.stdout == ""
+        assert out.stderr == "Error: failed to parse `--length` arg \"0xg\\u{301}\" as byte count
+
+Caused by:
+    0: failed to parse integer part
+    1: invalid digit found in string
+"
+    }
+    provide { Fakes } {
+        assert run_case(["missing"], b"")?.stderr == "Error: No such file or directory (os error 2)\n"
+    }
+}
+
+test "command lines that clap refuses" {
+    let refused: Vec<Vec<str>> = [["--nope"], ["a", "b"], ["-n"], ["-n", "-4"], ["-p", "-p"], ["--plain=1"], ["-i", "-e"], ["-g3"], [""]]
+    for args in refused {
+        provide { Fakes } {
+            let out = run_case(args, b"")?
+            assert out.exit == 2
+            assert out.stdout == ""
+            assert out.stderr.starts_with("error: ")
+        }
+    }
+}
+
+test "a later option removes the one that it overrides" {
+    provide { Fakes } {
+        assert run_case(["-pC", "--no-characters", "-C", "--panels=1"], b"a")?.stdout == "  61                       \n"
+    }
+}
+
+fn count(s: str) -> str {
+    try { "${parse_offset(s, 512)?.value}" } catch { BadCount { messages } => messages[messages.len() - 1].clone() }
+}
+
+test "byte counts" {
+    assert count("2blocks") == "1024"
+    assert count("+0xfF") == "255"
+    assert count("1\u{212A}iB") == "1024"
+    assert count("9223372036854775807") == "9223372036854775807"
+    assert count("9223372036854775808") == TOO_LARGE
+    assert count("9223372036854775kb") == "9223372036854775000"
+    assert count("9223372036854776kb") == OVERFLOW
+    assert count("0x-1") == "found '-' sign after hex prefix (\"0x\"); signs should go before it"
+    assert count("99999999999999999999x") == "invalid unit \"x\""
+}
+
+test "a width of 1 still has a panel" {
+    assert panels_in(1, .Hexadecimal, 1, true, true) == 1
+    assert panels_in(80, .Hexadecimal, 1, true, true) == 2
+    assert panels_in(80, .Binary, 1, true, true) == 1
+}
+
+test "characters by the Unicode version of hexyl" {
+    assert is_alphanumeric('_') == false
+    assert is_alphanumeric(0xdf) && is_alphanumeric(0x663) && !is_alphanumeric(0x1f600)
+    assert !is_alphanumeric(0x558)
+    assert debug_str("é\n\u{200d}'") == "\"é\\n\\u{200d}'\""
+}
