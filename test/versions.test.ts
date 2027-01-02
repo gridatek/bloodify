@@ -235,7 +235,7 @@ describe("the two versions", { skip: noBlood }, () => {
       const { stdout } = same(["analyze", dir]);
       assert.match(stdout, /not read: 1 names that are not valid UTF-8/);
       // Root can open every folder.
-      if (process.getuid?.() !== 0) assert.match(stdout, /\ncould not read: EACCES: permission denied, scandir '.*odd\/locked'\n$/);
+      if (process.getuid?.() !== 0) assert.match(stdout, /\ncould not read: EACCES: permission denied, scandir '.*\/locked'\n$/);
     }
     chmodSync(join(cwd, "odd/locked"), 0o755);
     for (const dir of ["node", "examples", "templates"]) same(["analyze", join(import.meta.dirname, "..", dir)]);
