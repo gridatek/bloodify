@@ -14,10 +14,8 @@ pub fn record(inputs: [Given], header: Header) -> Recording
     for i in 0..inputs.len() {
         let id = "c${i + 1}"
         match stable_output(first.view_of()[i], second.view_of()[i]) {
-            .Ok(out) => cases.push(Case {
-                id: utf16(id), given: Given { args: inputs[i].args.clone(), stdin: inputs[i].stdin.clone() }, out,
-            }),
-            .Err(rejection) => rejected.push("$id: ${rejection.why}"),
+            .Ok(out) => cases.push(Case { id: utf16(id), given: inputs[i].clone(), out }),
+            .Err(rejection) => rejected.push("${title(utf16(id), inputs[i].name)}: ${rejection.why}"),
         }
     }
     Recording { trace: Trace { header: header.clone(), cases }, rejected }

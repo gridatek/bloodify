@@ -53,6 +53,12 @@ bloodify gate trace.jsonl --port port --held-out held.jsonl
 
 None of these commands check file or network side effects.
 
+`replay` lists only the cases that fail, and `--json` lists all of them. To find a failing case faster, give it a name in the input file. Reports then show it after the case's number, as in `FAIL c2 "empty line"`:
+
+```jsonl
+{"name":"empty line","args":["--lower"],"stdin":"\n"}
+```
+
 [`examples/envcheck`](examples/envcheck) is a larger port that reads files. It compares the keys of `.env` and `.env.example`.
 
 [`examples/semsort`](examples/semsort) sorts version numbers. An agent ported it with the [skill](#let-an-agent-port-it).
@@ -144,7 +150,7 @@ cd my-port && blood test
 
 It only works if the porting agent never sees those inputs, so keep the held-out file out of the agent's workspace and run `gate` yourself or in CI. `gate` refuses a held-out file inside the port folder, but it cannot tell what else the agent can read. In `examples/slug` the file sits next to the port only because it is an example.
 
-The report names the held-out cases that differ, not their values. To see those, `record` the held-out file and `replay` it against the port.
+The report gives the numbers of the held-out cases that differ, not their names or values. To see those, `record` the held-out file and `replay` it against the port.
 
 Run `gate` in the folder where you ran `record`, because it runs the original again. If the original no longer reproduces the trace, `gate` exits 2.
 
@@ -158,6 +164,8 @@ A trace holds the arguments, stdin and output of each case, but not the files th
 - **Turn off Git's line ending changes for test files**, or a CRLF file may turn into an LF one. In `.gitattributes`: `path/to/fixtures/** -text`.
 
 In the input file, leave out `stdin` when the program does not read it.
+
+To start such a port, copy [`templates/files`](templates/files) in place of [`templates/port`](#start-a-port). It reads text as Node does. Its `node_error.blood` turns Blood's errors into the names that Node has in `error.code`, such as `ENOENT`, with the numbers that Linux uses. Run `check` and `gate` with `--allow Fs`.
 
 ## Permissions
 

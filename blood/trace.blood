@@ -1,7 +1,7 @@
 namespace bloodify
 
-/// One line of an input file. It stays as it was read, because `record` writes it back.
-pub struct Given { args: Json, stdin: Json }
+/// One line of an input file. It stays as it was read, because `record` writes it back. `name` is for reports only.
+pub struct Given { name: Option<Vec<u16>>, args: Json, stdin: Json }
 pub struct Output { exit: f64, stdout: Json, stderr: Json }
 pub struct Case { id: Vec<u16>, given: Given, out: Output }
 pub struct Header { cmd: Vec<str>, env: Vec<(str, str)>, timeout_ms: u64 }
@@ -38,13 +38,13 @@ pub fn parse_inputs(content: str, file: str) -> Vec<Given> fails { UsageError } 
     let out: Vec<Given> = []
     for line in parse_lines(content, file)? {
         let .Some(given) = given_of(line.value, true) else {
-            fail UsageError { message: "${line.at}: expected {\"args\":[...],\"stdin\":...}" }
+            fail UsageError { message: "${line.at}: expected {\"args\":[...],\"stdin\":...} and an optional \"name\":\"...\"" }
         }
         // A dropped key would look recorded when it never was.
         if line.value is .Object { fields } {
             for i in 0..fields.len() {
                 let key = utf8(fields[i].key)
-                if key != "args" && key != "stdin" { fail UsageError { message: "${line.at}: unknown key \"$key\"" } }
+                if key != "name" && key != "args" && key != "stdin" { fail UsageError { message: "${line.at}: unknown key \"$key\"" } }
             }
         }
         out.push(given)
@@ -94,10 +94,12 @@ pub fn format_trace(trace: Trace) -> str {
         let result = object([
             ("exit", Json.Number { value: c.out.exit }), ("stdout", c.out.stdout.clone()), ("stderr", c.out.stderr.clone()),
         ])
-        out.push(stringify(object([
-            ("type", text("case")), ("id", Json.Text { units: c.id.clone() }), ("args", c.given.args.clone()),
-            ("stdin", c.given.stdin.clone()), ("out", result),
-        ])))
+        let entries: Vec<(str, Json)> = [("type", text("case")), ("id", Json.Text { units: c.id.clone() })]
+        if c.given.name is .Some(name) { entries.push(("name", Json.Text { units: name.clone() })) }
+        entries.push(("args", c.given.args.clone()))
+        entries.push(("stdin", c.given.stdin.clone()))
+        entries.push(("out", result))
+        out.push(stringify(object(entries)))
         out.push("\n")
     }
     out
@@ -186,7 +188,12 @@ fn given_of(value: Json, stdin_optional: bool) -> Option<Given> {
     let .Some(args) = value.get("args") else { return .None }
     let _ = strings(args)?
     let stdin = if stdin_optional && value.get("stdin").is_none() { text("") } else { stream_of(value, "stdin")? }
-    .Some(Given { args: args.to_owned(), stdin })
+    let name: Option<Vec<u16>> = match value.get("name") {
+        .Some(.Text { units }) => .Some(units.clone()),
+        .Some(_) => return .None,
+        .None => .None,
+    }
+    .Some(Given { name, args: args.to_owned(), stdin })
 }
 
 fn header_of(value: Json) -> Option<Header> {

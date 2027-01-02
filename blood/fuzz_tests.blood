@@ -38,7 +38,7 @@ test "a seed gives the same inputs as in Node" {
 fn fuzz_sh(original: str, port: str, stdin: str, ignore_stderr: bool) -> str
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
     fails { Interrupted, UsageError } {
-    let given: Vec<Given> = [Given { args: .List { items: [] }, stdin: text(stdin) }]
+    let given: Vec<Given> = [Given { name: .None, args: .List { items: [] }, stdin: text(stdin) }]
     let recording = record(given, Header { cmd: ["sh", "-c", original.clone()], env: [], timeout_ms: LIMIT })?
     format_fuzzed(fuzz(recording.trace, ["sh", "-c", port.clone()], FuzzOptions { runs: 12, seed: 1, change_args: false, ignore_stderr })?)
 }

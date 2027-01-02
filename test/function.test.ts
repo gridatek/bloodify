@@ -190,7 +190,7 @@ describe("record", () => {
     node(dir, "app.mjs", RECORD);
     const r = bloodify(dir, "replay", "t.jsonl", "--", ...lines(dir)[0].cmd);
     assert.equal(r.exit, 1);
-    assert.match(r.stdout, /ok {3}c1\nFAIL c2\n/);
+    assert.match(r.stdout, /^FAIL c2\n/);
   });
 
   test("after a restart, the trace stays as it was and the app works", () => {

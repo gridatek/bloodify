@@ -2,7 +2,7 @@ namespace bloodify
 
 /// A trace with one case, whose recorded output is `out`.
 fn recorded(move out: Output, timeout_ms: u64) -> Trace {
-    let given = Given { args: .List { items: [text("x")] }, stdin: text("in") }
+    let given = Given { name: .None, args: .List { items: [text("x")] }, stdin: text("in") }
     Trace {
         header: Header { cmd: ["original"], env: [("GREETING", "hi")], timeout_ms },
         cases: [Case { id: utf16("c1"), given, out }],
@@ -20,7 +20,7 @@ fn report(trace: Trace, script: str, ignore_stderr: bool) -> str
 test "a port with the same output passes, and sees args, stdin and the recorded env" {
     provide { Programs } {
         let trace = recorded(printed(0.0, "x in hi", ""), 10_000)
-        assert report(trace, "printf '%s ' \"$$1\"; cat; printf ' %s' \"$$GREETING\"", false)? == "ok   c1\n1 cases, 0 failed"
+        assert report(trace, "printf '%s ' \"$$1\"; cat; printf ' %s' \"$$GREETING\"", false)? == "1 cases, 0 failed"
     }
 }
 
@@ -28,6 +28,14 @@ test "exit code, stdout and stderr are each compared" {
     provide { Programs } {
         let results = replay(recorded(printed(0.0, "", ""), 10_000), ["sh", "-c", "printf out; printf err >&2; exit 1"], false)?
         assert stringify(summarize(results)) == r#"{"pass":false,"total":1,"failed":1,"cases":[{"id":"c1","pass":false,"diffs":[{"field":"exit","expected":0,"actual":1},{"field":"stdout","expected":"","actual":"out"},{"field":"stderr","expected":"","actual":"err"}]}]}"#
+    }
+}
+
+test "a failed case is reported with its name, which cannot start a new line" {
+    provide { Programs } {
+        let trace = recorded(printed(0.0, "", ""), 10_000)
+        trace.cases[0].given.name = .Some(utf16("empty\nok"))
+        assert report(trace, "exit 1", false)? == "FAIL c1 \"empty\\nok\"\n  exit: expected 0, got 1\n1 cases, 1 failed"
     }
 }
 

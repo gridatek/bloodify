@@ -53,13 +53,14 @@ test("the port sees the recorded env", () => {
   assert.equal(summarize(replay(recorded, port)).pass, true);
 });
 
-test("the report shows where outputs differ", () => {
+test("the report names only the failed cases, and shows where outputs differ", () => {
   const expected = "a".repeat(30) + "b" + "c".repeat(80);
   assert.equal(
     formatResults([
       { id: "c1", pass: true, diffs: [] },
       {
         id: "c2",
+        name: "two\nlines",
         pass: false,
         fault: "trapped (exit 101)",
         diffs: [
@@ -69,8 +70,7 @@ test("the report shows where outputs differ", () => {
         ],
       },
     ]),
-    `ok   c1
-FAIL c2: trapped (exit 101)
+    `FAIL c2 "two\\nlines": trapped (exit 101)
   exit: expected 0, got 101
   stdout: differs at character 30
     expected ..."${"a".repeat(20)}b${"c".repeat(59)}"...

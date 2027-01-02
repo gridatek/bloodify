@@ -93,7 +93,8 @@ export function refuseChangedOriginal(trace: Trace, ignoreStderr: boolean): void
 
 function readHeldOut(file: string, port: string, trace: Trace): Input[] {
   refuseInside(file, port);
-  const inputs = parseInputs(readFileSync(file, "utf8"), file);
+  // A case name can say what the case tests, so gate never prints one from here.
+  const inputs = parseInputs(readFileSync(file, "utf8"), file).map(({ args, stdin }) => ({ args, stdin }));
   refuseRecorded(inputs, trace);
   return inputs;
 }

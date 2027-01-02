@@ -5,7 +5,7 @@ pub const TRAP_EXIT: u8 = 101
 
 /// `field` is `exit`, `stdout` or `stderr`.
 pub struct Diff { field: str, expected: Json, actual: Json }
-pub struct CaseResult { id: Vec<u16>, pass: bool, fault: Option<str>, diffs: Vec<Diff> }
+pub struct CaseResult { id: Vec<u16>, name: Option<Vec<u16>>, pass: bool, fault: Option<str>, diffs: Vec<Diff> }
 
 pub fn replay(trace: Trace, cmd: [str], ignore_stderr: bool) -> Vec<CaseResult>
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
@@ -22,12 +22,12 @@ pub fn replay(trace: Trace, cmd: [str], ignore_stderr: bool) -> Vec<CaseResult>
 
 fn judge(c: Case, ran: Ran, ignore_stderr: bool) -> CaseResult {
     match ran.ended {
-        .Fault { why } => CaseResult { id: c.id.clone(), pass: false, fault: .Some(why.clone()), diffs: [] },
+        .Fault { why } => CaseResult { id: c.id.clone(), name: c.given.name.clone(), pass: false, fault: .Some(why.clone()), diffs: [] },
         .Exit { code } => {
             let diffs = diff(c.out, output_of(code, ran), ignore_stderr)
             let trapped = code == TRAP_EXIT
             let fault: Option<str> = if trapped { .Some("trapped (exit $TRAP_EXIT)") } else { .None }
-            CaseResult { id: c.id.clone(), pass: !trapped && diffs.is_empty(), fault, diffs }
+            CaseResult { id: c.id.clone(), name: c.given.name.clone(), pass: !trapped && diffs.is_empty(), fault, diffs }
         },
     }
 }
@@ -67,7 +67,9 @@ pub fn summarize(results: [CaseResult]) -> Json {
             let d = results[i].diffs.view_of()[j]
             diffs.push(object([("field", text(d.field)), ("expected", d.expected.clone()), ("actual", d.actual.clone())]))
         }
-        let entries: Vec<(str, Json)> = [("id", Json.Text { units: results[i].id.clone() }), ("pass", Json.Bool { value: results[i].pass })]
+        let entries: Vec<(str, Json)> = [("id", Json.Text { units: results[i].id.clone() })]
+        if results[i].name is .Some(name) { entries.push(("name", Json.Text { units: name.clone() })) }
+        entries.push(("pass", Json.Bool { value: results[i].pass }))
         if results[i].fault is .Some(fault) { entries.push(("fault", text(fault))) }
         entries.push(("diffs", Json.List { items: diffs }))
         cases.push(object(entries))
@@ -79,18 +81,24 @@ pub fn summarize(results: [CaseResult]) -> Json {
     ])
 }
 
+/// Only the cases that failed, then the totals.
 pub fn format_results(results: [CaseResult]) -> str {
     let out = ""
     for i in 0..results.len() {
-        out.push(format_result(results[i], utf8(results[i].id)))
+        if !results[i].pass { out.push(format_result(results[i], title(results[i].id, results[i].name))) }
     }
     out.push("${results.len()} cases, ${count_failed(results)} failed")
     out
 }
 
+/// The name is quoted, so that a line break in it cannot look like another result.
+pub fn title(id: [u16], name: Option<Vec<u16>>) -> str {
+    if name is .Some(units) { "${utf8(id)} ${quote(units)}" } else { utf8(id) }
+}
+
 /// Ends with a line break.
 pub fn format_result(result: CaseResult, name: str) -> str {
-    let out = if result.pass { "ok   $name" } else { "FAIL $name" }
+    let out = "FAIL $name"
     if result.fault is .Some(fault) { out.push(": $fault") }
     out.push("\n")
     for i in 0..result.diffs.len() { out.push(format_diff(result.diffs.view_of()[i])) }
