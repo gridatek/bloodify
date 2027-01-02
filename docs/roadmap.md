@@ -15,7 +15,7 @@ This is an early preview. Blood is pre-alpha, so a new Blood version can break B
 
 ## 2. The most useful additions
 
-Done, and released in 0.2.0. [Section 3](#3-the-full-feature-set) turns the items without a command into commands.
+Done, and released in 0.2.0. [Section 3](#3-the-full-feature-set) turned the items without a command into commands.
 
 | | Feature | What it does | Rough time |
 |---|---|---|---|
@@ -24,20 +24,18 @@ Done, and released in 0.2.0. [Section 3](#3-the-full-feature-set) turns the item
 | 2 | [Call Blood from Node](calling-blood-from-node.md) | A test that shows whether single functions are possible | Done: they are |
 | 3 | Porting loop | The agent ports, `check` checks, repeat until it passes | Done: [`port`](../README.md#repeat-until-check-passes) |
 | 4 | `fuzz` | Tries changed copies of the recorded inputs on the original and the port | Done |
-| | [Speed comparison](speed.md) | Times the original against the port | Measured and dropped |
+| | [Speed comparison](speed.md) | Times the original against the port | Done: [`replay --time`](../README.md#compare-the-speed) |
 | 5 | [Single functions, JS/TS](porting-a-function.md) | Ports one function inside a running app | Done |
-| 6 | `analyze` | Ranks what to port first | Covered by [a page](what-to-port.md) and the skill |
-| | `worth-it` | Estimates the gain before any porting | Covered by the same page and skill |
+| 6 | `analyze` | Ranks what to port first | Done: [`analyze`](../README.md#choose-what-to-port), with [a page](what-to-port.md) and the skill |
+| | `worth-it` | Estimates the gain before any porting | Done: [`worth-it`](../README.md#compare-the-speed), which predicts no gain |
 
 **What calling Blood from Node showed:** an app can call a port that is built for WebAssembly, without `ffi` and with `gate` as it is. Each call costs about 0.13 ms, so single functions are worth porting for Blood's checks, not for speed. [The write-up](calling-blood-from-node.md) has the other ways and the numbers.
 
 **Why `port` never runs `gate`:** it would tell the agent which held-out cases fail, and after enough rounds they would no longer be held out.
 
-**Why there is no speed comparison:** it would say "mostly startup" on every case recorded so far, and a general benchmark tool can time large inputs. [The measurements](speed.md) show how.
-
 **What single functions leave open:** `gate` does not test the `.wasm` file, `fuzz` cannot change JSON arguments in a useful way, and errors of your own classes are refused. Not planned yet.
 
-**Why `analyze` and `worth-it` have no command:** both need someone to read the code and understand what it is for, which an agent with the [skill](../skills/bloodify/SKILL.md) does, and the user chooses. A command could not estimate the gain either: our ports were 2 to 13 times faster as programs and never faster as functions, and neither number predicts the next one. [What to port first](what-to-port.md) has what we know.
+**Why `analyze` is only a rough guide and `worth-it` predicts no gain:** choosing needs someone to read the code and understand what it is for, which an agent with the [skill](../skills/bloodify/SKILL.md) does, and the user decides. Our ports were 2 to 13 times faster as programs and never faster as functions, and neither number predicts the next one. [What to port first](what-to-port.md) has what we know.
 
 ### Gaps found in the first real port
 
@@ -65,12 +63,14 @@ Command-line programs in any language can be ported today. Nobody has to wait fo
 
 ### Step 1: four commands
 
-Section 2 covered these with docs and the skill, or dropped them. They now become real commands. One short proposal for all four comes first.
+Done, and released in 0.3.0.
+
+Section 2 covered these with docs and the skill, or dropped them. They are now real commands.
 
 | Command | What it does | Rule |
 |---|---|---|
 | `port` (done) | Starts the coding agent you choose, runs `check`, gives the agent the failures, and repeats until `check` passes or a round limit is reached | Never runs `gate`, and never shows the agent held-out inputs |
-| `analyze` | Ranks what to port first in a project, with reasons | Says what it could not read |
+| `analyze` (done) | Ranks what to port first in a project, with reasons | Says what it could not read |
 | `worth-it` (done) | Times the original on a trace and says how much is startup. It predicts no gain | Says so when it cannot tell |
 | Speed comparison (done) | `replay --time` times the original against the port, without startup | Never fails a port for being slow |
 

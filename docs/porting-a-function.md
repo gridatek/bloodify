@@ -11,13 +11,13 @@ Replace one JavaScript or TypeScript function with Blood while the rest of the a
 ## What you need
 
 - The app runs on Node 22.18 or newer. The build needs `wasm-ld`, from the package `lld`.
-- Copy [`bloodify.mjs`](https://github.com/gridatek/bloodify/blob/v0.2.0/templates/function/bloodify.mjs) into the app. It has no dependencies. Both `import` and `require("./bloodify.mjs")` work.
+- Copy [`bloodify.mjs`](https://github.com/gridatek/bloodify/blob/v0.3.0/templates/function/bloodify.mjs) into the app. It has no dependencies. Both `import` and `require("./bloodify.mjs")` work.
 - The function takes and returns plain JSON values, and does not wait. See [what is refused](#what-is-refused).
 
 To get only that file and the starter port for step 4:
 
 ```sh
-git clone --branch v0.2.0 --depth 1 --filter=blob:none --sparse https://github.com/gridatek/bloodify /tmp/bloodify-function
+git clone --branch v0.3.0 --depth 1 --filter=blob:none --sparse https://github.com/gridatek/bloodify /tmp/bloodify-function
 git -C /tmp/bloodify-function sparse-checkout set templates/function
 cp /tmp/bloodify-function/templates/function/bloodify.mjs .
 cp -r /tmp/bloodify-function/templates/function/port port
@@ -64,7 +64,7 @@ None of these changes what the app's call returns or throws.
 
 ## 4. Port it, and run check and gate
 
-Start from [`templates/function/port`](https://github.com/gridatek/bloodify/tree/v0.2.0/templates/function/port). Its `main` reads the arguments as a JSON list and writes the result as JSON. Your port goes in `call` and `repeat`.
+Start from [`templates/function/port`](https://github.com/gridatek/bloodify/tree/v0.3.0/templates/function/port). Its `main` reads the arguments as a JSON list and writes the result as JSON. Your port goes in `call` and `repeat`.
 
 ```sh
 bloodify check append.jsonl --port port

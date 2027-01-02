@@ -20,7 +20,7 @@ The main version is written in Blood. It needs Blood 0.0.30, Clang 16 or newer, 
 curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.30
 export PATH="$HOME/.blood/bin:$HOME/.local/bin:$PATH"
 
-git clone --branch v0.2.0 https://github.com/gridatek/bloodify
+git clone --branch v0.3.0 https://github.com/gridatek/bloodify
 mkdir -p ~/.local/bin
 (cd bloodify/blood && blood build -o ~/.local/bin/bloodify)
 
@@ -35,7 +35,7 @@ Add the `export` line to your shell profile to keep it. To update, run `git fetc
 npm install -g bloodify
 ```
 
-The same commands for Node 22.18 or newer, for anyone who prefers npm or when a new Blood release breaks the main version. `doctor`, `check` and `gate` need Blood 0.0.30 and Clang 16 or newer in this version too. The examples and the starter port are not in the package, so clone the repository for those, with the same `--branch v0.2.0` as above.
+The same commands for Node 22.18 or newer, for anyone who prefers npm or when a new Blood release breaks the main version. `doctor`, `check` and `gate` need Blood 0.0.30 and Clang 16 or newer in this version too. The examples and the starter port are not in the package, so clone the repository for those, with the same `--branch v0.3.0` as above.
 
 To run it from a clone, use `node node/src/cli.ts` in place of `bloodify`.
 
