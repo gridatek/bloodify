@@ -146,6 +146,7 @@ For a call that JSON cannot hold, it writes this line, and every command that re
 1. `doctor` and the CLI skeleton.
 2. `record`, `replay` and a basic `gate`, for command-line programs.
 3. Blood effect-harness template: a `test` block that swaps real effects for in-memory fakes.
-4. `check` and an agent skill, then the rest of section 2 of `docs/roadmap.md`, in its order.
+4. `check` and an agent skill, then the rest of section 2 of `docs/roadmap.md`. Done in 0.2.0.
+5. Section 3 of `docs/roadmap.md`, in its order. It reverses the decisions in section 2 to have no command for some items.
 
-Out of scope for now: HTTP recording, desktop GUI, single functions in languages other than JavaScript and TypeScript.
+Out of scope for now: a desktop GUI, and any step of section 3 before the ones above it are done.
