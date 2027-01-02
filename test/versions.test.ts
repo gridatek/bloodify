@@ -90,7 +90,8 @@ describe("the two versions", { skip: noBlood }, () => {
   });
 
   test("report faults, traps and ignored stderr alike", () => {
-    write("plain.jsonl", { ...header, timeout_ms: 300 }, differs("c1", "", ""));
+    // Every script below must start within this limit, also on a slow machine. The first one takes all of it, six times.
+    write("plain.jsonl", { ...header, timeout_ms: 2000 }, differs("c1", "", ""));
     for (const script of ["echo hi; sleep 30", "kill -TERM $$", "exit 101", "echo oops >&2"]) {
       for (const flags of [[], ["--json"], ["--ignore", "stderr"]]) same(["replay", "plain.jsonl", ...flags, "--", "sh", "-c", script]);
     }
