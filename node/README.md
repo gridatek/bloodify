@@ -35,7 +35,7 @@ bloodify record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
 bloodify gate trace.jsonl --port port --held-out held.jsonl
 ```
 
-`gate` checks the port's permissions, runs its tests, builds it, replays the trace, then compares it with the original on inputs that are not in the trace. It does not check file or network side effects.
+`gate` checks the port's permissions, runs its tests, builds it, replays the trace, then compares it with the original on inputs that are not in the trace. It does not check network side effects. It compares the files that a program writes when you record with `--fixture DIR`, which runs each case in a fresh copy of that folder.
 
 While you write a port, `bloodify check trace.jsonl --port port` runs the same steps without the held-out inputs. `bloodify fuzz trace.jsonl -- <port cmd>` tries changed copies of the recorded inputs. `bloodify port trace.jsonl --port port -- <agent cmd>` runs a coding agent, which is not sandboxed and can cost money, until `check` passes.
 

@@ -26,6 +26,7 @@ For any input, the port of a program must print the same stdout and stderr and e
 5. **Record**, in the folder where you will also run `check`:
    `bloodify record --inputs in.jsonl --out trace.jsonl -- <original command>`
    If the original uses the time or random values, first follow [Programs that use the time or random values](https://github.com/gridatek/bloodify/blob/main/README.md#programs-that-use-the-time-or-random-values).
+   If the original writes files, add `--fixture DIR`: each case then runs in a fresh copy of that folder, and the files are compared. File names in `args` are relative to it. Writes outside the copy are not caught, so tell the user about those.
    Read the recorded outputs, and add inputs for anything still untested.
 6. **Start the port.** Get only the template, because the repository also holds finished ports and the held-out inputs of its examples:
 

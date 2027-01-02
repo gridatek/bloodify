@@ -385,6 +385,49 @@ pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     assert.match(elsewhere.stderr, /no longer reproduces the trace/);
   });
 
+  test("the files that the port writes in its copy of the fixture are compared, and held-out ones are not shown", { skip: noBlood }, async () => {
+    const dir = slug();
+    mkdirSync(join(dir, "files"));
+    writeFileSync(join(dir, "files/log.txt"), "start\n");
+    writeFileSync(join(dir, "slug.mjs"), 'import { writeFileSync } from "node:fs";\nwriteFileSync(process.argv[2], "saved\\n");\n');
+    const source = (write: string) => `namespace slug
+
+pub fn main() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let path = std.os.args()[0].clone()
+    ${write}
+}
+`;
+    const correct = 'std.sys.Fs.write(path, std.bytes.of_str("saved\\n"))?';
+    writeFileSync(join(dir, main), source(correct));
+    writeFileSync(join(dir, "port/slug_tests.blood"), TRIVIAL_TEST);
+    rewrite(dir, "port/package.blood", "[.Env, .Stdio]", "[.Env, .Fs]");
+    writeFileSync(join(dir, "in.jsonl"), '{"args":["new.txt"]}\n{"args":["log.txt"]}\n');
+    writeFileSync(join(dir, "held.jsonl"), '{"args":["secret.txt"]}\n');
+    const recorded = await bloodify(dir, ["record", "--inputs", "in.jsonl", "--out", "trace.jsonl", "--fixture", "files", "--", process.execPath, "slug.mjs"]);
+    assert.equal(recorded.exit, 0, recorded.stderr);
+    const note = "note: network side effects and writes outside the copy of files are not checked\n";
+
+    const good = await gate(dir, ["--allow", "Fs"]);
+    assert.equal(good.exit, 0, good.stdout + good.stderr);
+    assert.ok(good.stdout.endsWith(`gate passed\n${note}`));
+    assert.equal(readFileSync(join(dir, "files/log.txt"), "utf8"), "start\n");
+
+    writeFileSync(join(dir, main), source(`if path != "secret.txt" { ${correct} }`));
+    const unseen = await gate(dir, ["--allow", "Fs"]);
+    assert.equal(unseen.exit, 1, unseen.stdout + unseen.stderr);
+    assert.ok(unseen.stdout.endsWith(`FAIL held-out replay of 1 case: c1: different files\ngate failed\n${note}`), unseen.stdout);
+
+    writeFileSync(join(dir, main), source(`if path != "log.txt" { ${correct} }`));
+    const wrong = await check(dir, ["--allow", "Fs"]);
+    assert.equal(wrong.exit, 1, wrong.stdout + wrong.stderr);
+    assert.match(wrong.stdout, /FAIL c2\n +file "log.txt": expected written, got no change\n/);
+
+    cpSync(join(dir, "held.jsonl"), join(dir, "files/held.jsonl"));
+    const inside = await bloodify(dir, ["gate", "trace.jsonl", "--port", "port", "--held-out", "files/held.jsonl"]);
+    assert.equal(inside.exit, 2);
+    assert.match(inside.stderr, /files\/held\.jsonl is inside the fixture folder/);
+  });
+
   test("a missing or broken toolchain is exit 2, not a port failure", async () => {
     const dir = slug();
     const bin = join(dir, "bin");

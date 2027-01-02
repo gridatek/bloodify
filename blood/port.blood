@@ -88,6 +88,10 @@ fn prompt(trace: Trace, options: PortOptions, failure: str) -> str {
     let allowed = if options.allow.is_empty() { "nothing" } else { std.text.join(options.allow, ", ") }
     let streams = if options.ignore_stderr { "stdout" } else { "stdout and stderr" }
     let ignored = if options.ignore_stderr { " Its stderr is not compared." } else { "" }
+    let fixture = ""
+    if trace.header.fixture is .Some(folder) {
+        fixture = "- Every run starts in a fresh copy of this folder, and the port must change the files there as the original does: $folder\n"
+    }
     let words: Vec<Json> = []
     for word in trace.header.cmd { words.push(text(word)) }
     let out = "Port a command-line program to the Blood language. For any input, the port must print the same $streams as the original, and exit with the same code.$ignored
@@ -96,7 +100,7 @@ Original command: ${stringify(Json.List { items: words })}
 Recorded runs of it, one per line: ${options.file}
 Folder for the Blood package: ${options.port}
 
-- Never change the original or the recorded runs, or the work stops. If the original has a bug, port the bug.
+$fixture- Never change the original or the recorded runs, or the work stops. If the original has a bug, port the bug.
 - Never hard-code recorded outputs. Port the logic. The port will be tried on other inputs.
 - Never look for held-out inputs, and never run bloodify gate.
 - Nobody can answer questions while you work. Say at the end what is unclear.

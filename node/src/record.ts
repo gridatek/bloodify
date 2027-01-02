@@ -1,12 +1,13 @@
+import { runner } from "./fixture.ts";
 import { diff, title, TRAP_EXIT } from "./replay.ts";
-import { run } from "./run.ts";
 import type { Case, Header, Input, Trace } from "./trace.ts";
 
 export type Recording = { trace: Trace; rejected: string[] };
 
 /** Run every case twice. The trace is only usable when `rejected` is empty. */
-export function record(inputs: Input[], options: Pick<Header, "cmd" | "env" | "timeout_ms">): Recording {
-  const pass = () => inputs.map((input) => run(options.cmd, input, options));
+export function record(inputs: Input[], options: Pick<Header, "cmd" | "env" | "timeout_ms" | "fixture">): Recording {
+  const run = runner(options.cmd, options);
+  const pass = () => inputs.map((input) => run(input));
   // Two full passes, so that state one case leaves behind for another shows up too.
   const [first, second] = [pass(), pass()];
 

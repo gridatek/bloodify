@@ -1,0 +1,40 @@
+namespace bloodify
+
+/// A header whose fixture is a new folder with a file to read and a script to run.
+fn with_fixture(dir: str) -> Header needs { std.sys.Fs } fails { UsageError } {
+    make_dir("$dir/sub")?
+    write_file("$dir/sub/a", "one\n")?
+    write_file("$dir/run.sh", "#!/bin/sh\npwd; echo \"$$PWD\"; cat sub/a; echo two > sub/a\n", 0o755)?
+    Header { cmd: [], env: [], timeout_ms: LIMIT, fixture: .Some(dir.clone()) }
+}
+
+test "each run gets its own copy, which is removed afterwards" {
+    provide { Programs } {
+        with_temp_dir("bloodify-test-") { dir =>
+            let runner = runner(["./run.sh"], with_fixture(dir)?)?
+            let folders: Vec<str> = []
+            for _ in 0..2u64 {
+                let ran = runner.run(Input { args: [], stdin: [] })?
+                let lines = ran.stdout.to_str()?.split("\n")
+                // PWD names the copy too, and the file is as it was before the other run.
+                assert lines[0] == lines[1]
+                assert lines[2] == "one"
+                assert stringify(.List { items: ran.files.clone() ?? [] }) == r#"[{"path":"sub/a","kind":"file","data":"two\n"}]"#
+                assert !is_there(lines[0])
+                folders.push(lines[0].clone())
+            }
+            assert folders[0] != folders[1]
+            assert read_file("$dir/sub/a")? == "one\n"
+        }?
+    }
+}
+
+test "the command finds files from where Bloodify runs, unless the fixture has them" {
+    provide { Programs } {
+        with_temp_dir("bloodify-test-") { dir =>
+            let header = with_fixture(dir)?
+            assert runner(["main.blood", "main.blood", "sub/a", "no/file", "-x"], header)?.cmd
+                == ["main.blood", "${real_path(".")?}/main.blood", "sub/a", "no/file", "-x"]
+        }?
+    }
+}

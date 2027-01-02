@@ -1,5 +1,7 @@
 import { spawnSync } from "node:child_process";
+import { stage } from "./fixture.ts";
 import { refuseChangedOriginal } from "./gate.ts";
+import type { RunOptions } from "./run.ts";
 import { decode, UsageError } from "./trace.ts";
 import type { Case, Trace } from "./trace.ts";
 
@@ -17,23 +19,27 @@ export function measure(trace: Trace, port: string[] | undefined, ignoreStderr: 
   // Also the original's warm-up. The port's is the replay.
   refuseChangedOriginal(trace, ignoreStderr);
   const cmds = [trace.header.cmd, ...(port === undefined ? [] : [port])];
+  const stages = cmds.map((cmd) => stage(cmd, trace.header));
   const times = cmds.map(() => trace.cases.map(({ id }): Times => ({ id, runs: [] })));
   // All cases once, then all again, so that a machine that slows down widens every range instead of shifting some.
   for (let n = 0; n < RUNS; n++) {
     for (const [i, c] of trace.cases.entries()) {
-      for (const [who, cmd] of cmds.entries()) times[who]![i]!.runs.push(timeCase(cmd, c, trace));
+      for (const [who, inPlace] of stages.entries()) {
+        times[who]![i]!.runs.push(inPlace((cmd, options) => timeCase(cmd, c, options)));
+      }
     }
   }
   return times;
 }
 
 /** Output is thrown away, because reading it can take longer than a fast program. */
-function timeCase([file = "", ...args]: string[], c: Case, { header }: Trace): number {
+function timeCase([file = "", ...args]: string[], c: Case, { env, timeout_ms, cwd }: RunOptions): number {
   const options = {
     input: decode(c.stdin),
     stdio: ["pipe", "ignore", "ignore"] as ["pipe", "ignore", "ignore"],
-    env: { ...process.env, ...header.env },
-    timeout: header.timeout_ms,
+    cwd,
+    env: { ...process.env, ...env },
+    timeout: timeout_ms,
     killSignal: "SIGKILL" as const,
   };
   const start = process.hrtime.bigint();

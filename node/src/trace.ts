@@ -4,7 +4,10 @@ import { isUtf8 } from "node:buffer";
 export type Stream = string | { b64: string };
 /** `name` is for reports only. */
 export type Input = { name?: string; args: string[]; stdin: Stream };
-export type Output = { exit: number; stdout: Stream; stderr: Stream };
+/** What a program did to one path in its copy of the fixture. `data` is a file's contents or where a link leads. */
+export type Change = { path: string; kind: "file" | "folder" | "link" | "other" | "gone"; data?: Stream };
+/** `files` is there when the trace has a fixture. */
+export type Output = { exit: number; stdout: Stream; stderr: Stream; files?: Change[] };
 export type Header = {
   type: "header";
   v: 1;
@@ -12,6 +15,8 @@ export type Header = {
   cmd: string[];
   env: Record<string, string>;
   timeout_ms: number;
+  /** Folder that every case starts in a fresh copy of. */
+  fixture?: string;
 };
 export type Case = { type: "case"; id: string } & Input & { out: Output };
 /** What `templates/function/bloodify.mjs` writes for a call that a trace cannot hold. */
@@ -110,7 +115,8 @@ const isHeader = (x: unknown): x is Header =>
   isObject(x.env) &&
   isStrings(Object.values(x.env)) &&
   Number.isSafeInteger(x.timeout_ms) &&
-  (x.timeout_ms as number) > 0;
+  (x.timeout_ms as number) > 0 &&
+  (x.fixture === undefined || typeof x.fixture === "string");
 
 const isRefused = (x: unknown): x is Refused =>
   isObject(x) &&
@@ -118,6 +124,11 @@ const isRefused = (x: unknown): x is Refused =>
   Number.isSafeInteger(x.call) &&
   (x.call as number) > 0 &&
   typeof x.why === "string";
+
+const isChange = (x: unknown): x is Change =>
+  isObject(x) &&
+  typeof x.path === "string" &&
+  (x.kind === "file" || x.kind === "link" ? isStream(x.data) : ["folder", "other", "gone"].includes(x.kind as string) && x.data === undefined);
 
 const isCase = (x: unknown): x is Case =>
   isObject(x) &&
@@ -127,4 +138,5 @@ const isCase = (x: unknown): x is Case =>
   Number.isInteger(x.out.exit) &&
   isStream(x.out.stdout) &&
   isStream(x.out.stderr) &&
+  (x.out.files === undefined || (Array.isArray(x.out.files) && x.out.files.every(isChange))) &&
   isInput(x);

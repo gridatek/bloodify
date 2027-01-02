@@ -17,7 +17,7 @@ import type { Trace } from "./trace.ts";
 const USAGE = `usage:
   bloodify doctor
   bloodify analyze DIR
-  bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
+  bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] [--fixture DIR] -- <original cmd>
   bloodify replay trace.jsonl [--ignore stderr] [--json | --time] -- <port cmd>
   bloodify worth-it trace.jsonl
   bloodify fuzz trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
@@ -26,6 +26,8 @@ const USAGE = `usage:
   bloodify port trace.jsonl --port <blood pkg> [--rounds N] [--ignore stderr] [--allow CAP]... -- <agent cmd>
 
 exit codes: 0 pass, 1 mismatch or failed step, 2 usage error, broken toolchain or unusable original`;
+
+const SIDE_EFFECTS = "file and network side effects";
 
 // Not for check and gate, which check that the original still reproduces the trace before they judge the port.
 const CHANGED_FILES_HINT = "hint: files that the program reads may have changed since record. If so, record again";
@@ -81,9 +83,10 @@ function runRecord(argv: string[]): number {
       out: { type: "string" },
       env: { type: "string", multiple: true, default: [] },
       timeout: { type: "string", default: "10000" },
+      fixture: { type: "string" },
     },
   });
-  const { inputs, out } = values;
+  const { inputs, out, fixture } = values;
   if (inputs === undefined || out === undefined) throw new UsageError("record needs --inputs and --out");
   const timeout_ms = Number(values.timeout);
   if (!Number.isSafeInteger(timeout_ms) || timeout_ms <= 0) {
@@ -97,13 +100,15 @@ function runRecord(argv: string[]): number {
     }),
   );
 
-  const { trace, rejected } = record(parseInputs(readFileSync(inputs, "utf8"), inputs), { cmd, env, timeout_ms });
+  const header = { cmd, env, timeout_ms, ...(fixture === undefined ? {} : { fixture }) };
+  const { trace, rejected } = record(parseInputs(readFileSync(inputs, "utf8"), inputs), header);
   if (rejected.length > 0) {
     console.error(`${rejected.join("\n")}\n${rejected.length} cases rejected, ${out} not written`);
     return 1;
   }
   writeFileSync(out, formatTrace(trace));
   console.log(`recorded ${trace.cases.length} cases to ${out}`);
+  if (fixture !== undefined) console.log(`note: writes outside the copy of ${fixture} are not caught`);
   return 0;
 }
 
@@ -175,6 +180,7 @@ function runFuzz(argv: string[]): number {
 
 /** `check` is `gate` without the held-out inputs. */
 function runJudge(verb: "check" | "gate", argv: string[]): number {
+  let unchecked = SIDE_EFFECTS;
   try {
     const { values, positionals } = parseArgs({
       args: argv,
@@ -192,12 +198,14 @@ function runJudge(verb: "check" | "gate", argv: string[]): number {
     }
     const ignoreStderr = ignoresStderr(values.ignore);
     const allow = allowed(values.allow);
-    const passed = gate({ trace: readTrace(positionals), port, heldOut, ignoreStderr, allow, print: console.log });
+    const trace = readTrace(positionals);
+    unchecked = sideEffects(trace);
+    const passed = gate({ trace, port, heldOut, ignoreStderr, allow, print: console.log });
     console.log(`${verb} ${passed ? "passed" : "failed"}`);
     if (verb === "check" && passed) console.log("note: only gate tries held-out inputs");
     return passed ? 0 : 1;
   } finally {
-    console.log("note: file and network side effects are not checked");
+    console.log(`note: ${unchecked} are not checked`);
   }
 }
 
@@ -218,11 +226,16 @@ function runPort(argv: string[]): number {
   const rounds = Number(values.rounds);
   if (!Number.isSafeInteger(rounds) || rounds <= 0) throw new UsageError("--rounds must be a positive number");
   const options = { port: values.port, rounds, agent, ignoreStderr: ignoresStderr(values.ignore), allow: allowed(values.allow) };
-  const passed = port({ trace: readTrace(positionals), file: positionals[0]!, ...options });
+  const trace = readTrace(positionals);
+  const passed = port({ trace, file: positionals[0]!, ...options });
   console.log(`port ${passed ? "passed" : "failed"}`);
-  if (passed) console.log("note: only gate tries held-out inputs\nnote: file and network side effects are not checked");
+  if (passed) console.log(`note: only gate tries held-out inputs\nnote: ${sideEffects(trace)} are not checked`);
   return passed ? 0 : 1;
 }
+
+/** What `check`, `gate` and `port` do not see. */
+const sideEffects = ({ header }: Trace) =>
+  header.fixture === undefined ? SIDE_EFFECTS : `network side effects and writes outside the copy of ${header.fixture}`;
 
 function readTrace([file, ...extra]: string[]): Trace {
   if (file === undefined || extra.length > 0) throw new UsageError("expected exactly one trace file");

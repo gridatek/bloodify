@@ -3,7 +3,7 @@ namespace bloodify
 const USAGE: str = r#"usage:
   bloodify doctor
   bloodify analyze DIR
-  bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
+  bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] [--fixture DIR] -- <original cmd>
   bloodify replay trace.jsonl [--ignore stderr] [--json | --time] -- <port cmd>
   bloodify worth-it trace.jsonl
   bloodify fuzz trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
@@ -67,12 +67,13 @@ fn run_analyze(argv: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Us
 }
 
 fn run_record(argv: [str]) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
     fails { Interrupted, UsageError } {
     let split = split_command(argv)?
-    let options: [Opt; 4] = [
+    let options: [Opt; 5] = [
         Opt { name: "inputs", takes_value: true }, Opt { name: "out", takes_value: true },
         Opt { name: "env", takes_value: true }, Opt { name: "timeout", takes_value: true },
+        Opt { name: "fixture", takes_value: true },
     ]
     let parsed = parse_args(argv[..split], options, false)?
     let .Some(inputs) = parsed.last("inputs") else { fail UsageError { message: "record needs --inputs and --out" } }
@@ -86,8 +87,9 @@ fn run_record(argv: [str]) -> u8
         env.push((name.clone(), value))
     }
 
+    let fixture = parsed.last("fixture")
     let given = parse_inputs(read_file(inputs)?, inputs)?
-    let recording = record(given, Header { cmd: argv[split + 1..].to_vec(), env, timeout_ms })?
+    let recording = record(given, Header { cmd: argv[split + 1..].to_vec(), env, timeout_ms, fixture: fixture.clone() })?
     if !recording.rejected.is_empty() {
         let lines = std.text.join(recording.rejected, "\n")
         std.sys.Stdio.eprintln("$lines\n${recording.rejected.len()} cases rejected, $out not written")
@@ -95,11 +97,12 @@ fn run_record(argv: [str]) -> u8
     }
     write_file(out, format_trace(recording.trace))?
     print("recorded ${recording.trace.cases.len()} cases to $out")
+    if fixture is .Some(folder) { print("note: writes outside the copy of $folder are not caught") }
     0
 }
 
 fn run_replay(argv: [str]) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
     fails { Interrupted, UsageError } {
     let split = split_command(argv)?
     let options: [Opt; 3] = [
@@ -121,7 +124,7 @@ fn run_replay(argv: [str]) -> u8
 
 /// The port has passed by now, so whatever goes wrong here only means that there are no times.
 fn compare_times(trace: Trace, cmd: [str], ignore_stderr: bool) -> str
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted } {
     try {
         let times = measure(trace, .Some(cmd.to_vec()), ignore_stderr)?
@@ -133,7 +136,7 @@ fn compare_times(trace: Trace, cmd: [str], ignore_stderr: bool) -> str
 }
 
 fn run_worth_it(argv: [str]) -> u8
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
     fails { Interrupted, UsageError } {
     let parsed = parse_args(argv, [], true)?
     let times = measure(read_trace(parsed.positionals)?, .None, false)?
@@ -183,7 +186,8 @@ fn random_seed() -> u64 needs { std.sys.Random } fails { UsageError } {
 fn run_judge(verb: str, argv: [str]) -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
     fails { Interrupted, UsageError } {
-    defer print("note: file and network side effects are not checked")
+    let unchecked = SIDE_EFFECTS
+    defer print("note: $unchecked are not checked")
     let options: Vec<Opt> = [
         Opt { name: "port", takes_value: true }, Opt { name: "ignore", takes_value: true }, Opt { name: "allow", takes_value: true },
     ]
@@ -195,7 +199,9 @@ fn run_judge(verb: str, argv: [str]) -> u8
     if verb == "gate" && held_out.is_none() { fail UsageError { message: needs_these } }
     let ignore_stderr = ignores_stderr(parsed)?
     let allow = allowed(parsed)?
-    let passed = gate(read_trace(parsed.positionals)?, GateOptions { port, held_out, ignore_stderr, allow })? == ""
+    let trace = read_trace(parsed.positionals)?
+    unchecked = side_effects(trace)
+    let passed = gate(trace, GateOptions { port, held_out, ignore_stderr, allow })? == ""
     print(if passed { "$verb passed" } else { "$verb failed" })
     if passed && verb == "check" { print("note: only gate tries held-out inputs") }
     if passed { 0 } else { 1 }
@@ -218,11 +224,20 @@ fn run_port(argv: [str]) -> u8
     let ignore_stderr = ignores_stderr(parsed)?
     let allow = allowed(parsed)?
     let trace = read_trace(parsed.positionals)?
+    let unchecked = side_effects(trace)
     let file = parsed.positionals[0].clone()
     let passed = port(trace, PortOptions { file, port: folder, rounds, agent: argv[split + 1..].to_vec(), ignore_stderr, allow })?
     print(if passed { "port passed" } else { "port failed" })
-    if passed { print("note: only gate tries held-out inputs\nnote: file and network side effects are not checked") }
+    if passed { print("note: only gate tries held-out inputs\nnote: $unchecked are not checked") }
     if passed { 0 } else { 1 }
+}
+
+const SIDE_EFFECTS: str = "file and network side effects"
+
+/// What `check`, `gate` and `port` do not see.
+fn side_effects(trace: Trace) -> str {
+    let .Some(fixture) = trace.header.fixture.clone() else { return SIDE_EFFECTS.clone() }
+    "network side effects and writes outside the copy of $fixture"
 }
 
 fn read_trace(files: [str]) -> Trace needs { std.sys.Fs } fails { UsageError } {

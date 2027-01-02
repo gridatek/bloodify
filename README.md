@@ -51,7 +51,7 @@ bloodify replay trace.jsonl -- port/slug
 bloodify gate trace.jsonl --port port --held-out held.jsonl
 ```
 
-None of these commands check file or network side effects.
+None of these commands check network side effects. They compare the files that a program writes only when you [ask for it](#programs-that-write-files).
 
 `replay` lists only the cases that fail, and `--json` lists all of them. To find a failing case faster, give it a name in the input file. Reports then show it after the case's number, as in `FAIL c2 "empty line"`:
 
@@ -93,7 +93,7 @@ It lists the inputs where the two differ. It first tries to shorten ten of them,
 
 - **`--args` can destroy files.** Without it, every argument list is one that you recorded. With it, the original and the port get random arguments, and a program that writes or deletes files may do that to any file it can reach. Use it only when you know what the program does, or in a container.
 - **Changed stdin can do harm too**, when a program takes file names or commands from it.
-- **It never changes files.** For a program that reads them, such as [`examples/envcheck`](examples/envcheck), record more files instead.
+- **It never changes the files that a program reads.** For a program that reads them, such as [`examples/envcheck`](examples/envcheck), record more files instead.
 - **It only finds what is close to the recorded inputs.** Record many kinds of valid input, and every option.
 - **A port that hangs makes it slow**, because each such input takes the whole timeout, 10 seconds by default. To make it faster, `record` again with a smaller `--timeout`, in milliseconds, that the original still meets.
 - **Some inputs are skipped:** the ones where the original is unstable, times out or exits 101. When most are, it exits 2 instead of passing.
@@ -116,7 +116,7 @@ time, without startup (original 29.0 ms, port 2.6 ms):
 ```
 
 - **The trace needs one very small input and one that takes much longer.** Each program's fastest case counts as its startup and is subtracted. A case is compared only when one of the programs takes at least twice its own startup.
-- **It runs the original 11 more times on each case**, so do not use it on a program that changes files you care about. Run it in the folder where you ran `record`.
+- **It runs the original 11 more times on each case**, so do not use it on a program that changes files you care about, unless the trace has a [fixture](#programs-that-write-files). Making the copies does not count in the time. Run it in the folder where you ran `record`.
 - **Do not trust one run.** The range leaves out the best and the worst of 10 runs, but the machine can slow down later. [How fast are the ports?](docs/speed.md) has examples.
 - **It never changes the exit code.** When there is nothing to compare, it says why. It does not work with `--json`.
 
@@ -195,7 +195,7 @@ cd my-port && blood test
 
 - Put your program in `run` in `main.blood`. `main` only calls it.
 - In a test, `run_case(args, stdin)` takes a trace case's inputs and returns its `exit`, `stdout` and `stderr`. An uncaught failure gives exit 1 and the `blood failure:` line, as in the built program. Add an arm to `run_case` for each new error type in `fails`.
-- Inside `provide { Fakes }`, set up files with `std.sys.Fs.write`, variables with `std.sys.Env.Test.set` and the time with `std.sys.Clock.Test.advance`. Afterwards, read the files back to check them, because `gate` does not.
+- Inside `provide { Fakes }`, set up files with `std.sys.Fs.write`, variables with `std.sys.Env.Test.set` and the time with `std.sys.Clock.Test.advance`. Afterwards, read the files back to check them, because `gate` does that only for a trace with a [fixture](#programs-that-write-files).
 - If the port needs another service, such as `std.sys.Random`, add its fake to `Fakes`. Blood refuses a test that reaches a service without one.
 - Keep `caps` in `package.blood` down to what the port uses. A port that keeps the template's `.Fs` needs `gate --allow Fs` (see [Permissions](#permissions)).
 
@@ -221,6 +221,25 @@ A trace holds the arguments, stdin and output of each case, but not the files th
 In the input file, leave out `stdin` when the program does not read it.
 
 To start such a port, copy [`templates/files`](templates/files) in place of [`templates/port`](#start-a-port). It reads text as Node does. Its `node_error.blood` turns Blood's errors into the names that Node has in `error.code`, such as `ENOENT`, with the numbers that Linux uses. Run `check` and `gate` with `--allow Fs`.
+
+## Programs that write files
+
+With `--fixture`, `record` runs each case in its own fresh copy of a folder, and saves what the program changed there:
+
+```sh
+bloodify record --inputs in.jsonl --out trace.jsonl --fixture fixtures -- node tool.mjs
+bloodify check trace.jsonl --port port --allow Fs
+```
+
+`replay`, `fuzz`, `check`, `gate` and `port` then do the same for the port and compare the files, as in `file "out.txt": expected written, got no change`. `replay --time` and `worth-it` use fresh copies too. Bloodify never runs a program in the folder itself.
+
+- **Writes outside the copy are not caught**, and they do happen: to your home folder, to `/tmp`, or to any absolute path. `record`, `check`, `gate` and `port` say so.
+- **Each program starts in the copy**, so file names in `args` are relative to the fixture. In the command, `tool.mjs` is still found in the folder where you run Bloodify, unless the fixture has a file of that name. This works only when the file is a word of its own, not in `--config=x.json`.
+- **Compared:** new, changed and deleted files, folders and links. **Not compared:** permissions and times.
+- **The fixture can hold only files and folders.** Links are refused, because writing through one could change a real file.
+- **A case is rejected** when its files differ between the two runs, or when the program prints the full path of its folder, because each copy has another path.
+- **Files are kept in memory and in the trace**, so use a small folder.
+- **Held-out cases use the same fixture.** `gate` refuses a held-out file inside it, and never prints the names of the files that differ there.
 
 ## Programs that use the time or random values
 

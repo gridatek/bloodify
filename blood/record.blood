@@ -4,11 +4,12 @@ pub struct Recording { trace: Trace, rejected: Vec<str> }
 
 /// Run every case twice. The trace is only usable when `rejected` is empty.
 pub fn record(inputs: [Given], header: Header) -> Recording
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted, UsageError } {
     // Two full passes, so that state one case leaves behind for another shows up too.
-    let first = run_all(inputs, header)?
-    let second = run_all(inputs, header)?
+    let runner = runner(header.cmd, header)?
+    let first = run_all(inputs, runner)?
+    let second = run_all(inputs, runner)?
     let cases: Vec<Case> = []
     let rejected: Vec<str> = []
     for i in 0..inputs.len() {
@@ -21,13 +22,11 @@ pub fn record(inputs: [Given], header: Header) -> Recording
     Recording { trace: Trace { header: header.clone(), cases }, rejected }
 }
 
-fn run_all(inputs: [Given], header: Header) -> Vec<Ran>
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+fn run_all(inputs: [Given], runner: Runner) -> Vec<Ran>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted, UsageError } {
     let out: Vec<Ran> = []
-    for i in 0..inputs.len() {
-        out.push(run(header.cmd, inputs[i].to_input(), RunOptions { timeout_ms: header.timeout_ms, env: header.env.clone() })?)
-    }
+    for i in 0..inputs.len() { out.push(runner.run(inputs[i].to_input())?) }
     out
 }
 

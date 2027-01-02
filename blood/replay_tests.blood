@@ -12,7 +12,7 @@ fn recorded(move out: Output, timeout_ms: u64) -> Trace {
 fn printed(exit: f64, stdout: str, stderr: str) -> Output { Output { exit, stdout: text(stdout), stderr: text(stderr) } }
 
 fn report(trace: Trace, script: str, ignore_stderr: bool) -> str
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted, UsageError } {
     format_results(replay(trace, ["sh", "-c", script.clone(), "sh"], ignore_stderr)?)
 }
