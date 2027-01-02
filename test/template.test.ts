@@ -1,18 +1,19 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { getSystemErrorMap } from "node:util";
 
 const noBlood = spawnSync("blood", ["--version"]).error ? "blood is not installed" : false;
 const tmp = mkdtempSync(join(tmpdir(), "bloodify-test-"));
 after(() => rmSync(tmp, { recursive: true }));
 
-/** A copy of templates/port, as a user would make. */
-function copy(): string {
+/** A copy of a template, as a user would make. */
+function copy(template = "port"): string {
   const dir = mkdtempSync(join(tmp, "port-"));
-  cpSync(join(import.meta.dirname, "../templates/port"), dir, { recursive: true });
+  cpSync(join(import.meta.dirname, "../templates", template), dir, { recursive: true });
   return dir;
 }
 
@@ -68,4 +69,44 @@ test("the same program built for real uses the real disk and fails as the tests 
     const failed = spawnSync(program, [path], { input: "hi", encoding: "utf8" });
     assert.deepEqual([failed.status, failed.stdout, failed.stderr], [1, "", `blood failure: ${error}\n`]);
   }
+});
+
+/** What the placeholder in templates/files ports. */
+const READS_FILES = `
+  const paths = process.argv.slice(1);
+  if (paths.length === 0) { console.error("usage: port FILE..."); process.exit(2); }
+  for (const path of paths) {
+    try { process.stdout.write(require("fs").readFileSync(path, "utf8")); }
+    catch (error) { console.error("port: cannot read " + path + ": " + error.code); process.exit(2); }
+  }`;
+
+test("the template for programs that read files passes its tests, and does the same as Node", { skip: noBlood }, () => {
+  const dir = copy("files");
+  const tested = blood(dir, "test");
+  assert.equal(tested.status, 0, tested.output);
+  assert.match(tested.output, /executed=5 passed=5 failed=0 skipped=0/);
+  const built = blood(dir, "build", "-o", "program");
+  assert.equal(built.status, 0, built.output);
+
+  mkdirSync(join(dir, "folder"));
+  symlinkSync("loop", join(dir, "loop"));
+  writeFileSync(join(dir, "text"), "\ufeffé😀\r\n");
+  // Cut, overlong, surrogate and out of range, because decoders can differ in how many � they give for these.
+  writeFileSync(join(dir, "bytes"), Buffer.from("61ff62e28263f09f98c0afeda080f490808080", "hex"));
+  const run = (...command: string[]) => {
+    const { status, stdout, stderr } = spawnSync(command[0]!, command.slice(1), { cwd: dir, encoding: "utf8" });
+    return { status, stdout, stderr };
+  };
+  const errors = { gone: "ENOENT", "": "ENOENT", folder: "EISDIR", "text/x": "ENOTDIR", loop: "ELOOP", ["n".repeat(300)]: "ENAMETOOLONG" };
+  for (const paths of [[], ["text", "bytes"], ["text", "gone"], ...Object.keys(errors).map((path) => [path])]) {
+    assert.deepEqual(run("./program", ...paths), run(process.execPath, "-e", READS_FILES, "--", ...paths), paths.join(" "));
+  }
+  for (const [path, error] of Object.entries(errors)) assert.equal(run("./program", path).stderr, `port: cannot read ${path}: ${error}\n`);
+});
+
+test("the numbers in the template's error table have the names that Node gives them", { skip: process.platform !== "linux" }, () => {
+  const table = readFileSync(join(import.meta.dirname, "../templates/files/node_error.blood"), "utf8");
+  const rows = [...table.matchAll(/\.Other \{ code: (\d+) \} => "(\w+)"/g)];
+  assert.equal(rows.length, 16);
+  for (const [, code, name] of rows) assert.equal(getSystemErrorMap().get(-Number(code))?.[0], name);
 });

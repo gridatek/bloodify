@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A case can have a `"name"` in the input file, which reports show. Older traces still work.
+- `replay`, `check` and `gate` list only the cases that fail. `replay --json` still lists all of them.
+- A starter port for programs that read files, `templates/files`, with a table of Node's error names.
+
 ## 0.2.0
 
 Still an early preview, checked on Blood 0.0.30 only. Traces recorded with 0.1.0 still work.

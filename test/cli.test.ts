@@ -25,7 +25,7 @@ test("record then replay: 0 on a match, 1 on a mismatch", () => {
   });
   assert.deepEqual(bloodify(["replay", "t.jsonl", "--", "echo", "hi"]), {
     exit: 0,
-    stdout: "ok   c1\nok   c2\n2 cases, 0 failed\n",
+    stdout: "2 cases, 0 failed\n",
     stderr: "",
   });
   const bad = bloodify(["replay", "t.jsonl", "--json", "--", "echo", "ho"]);
@@ -52,6 +52,19 @@ test("a failed replay ends with a hint about changed files, but not with --json"
   assert.equal(r.exit, 1);
   assert.match(r.stdout, /\n1 cases, 1 failed\nhint: files that the program reads may have changed since record\. If so, record again\n$/);
   assert.doesNotMatch(bloodify(["replay", "reads.trace", "--json", "--", "cat"]).stdout, /hint/);
+});
+
+test("a case name is recorded, and shown when the case is rejected or fails", () => {
+  writeFileSync(join(cwd, "named.jsonl"), '{"args":["a"],"name":"first one"}\n{"args":["b"]}\n');
+  const record = (...cmd: string[]) => bloodify(["record", "--inputs", "named.jsonl", "--out", "named.trace", "--", ...cmd]);
+  assert.match(record("sh", "-c", "echo $$").stderr, /^c1 "first one": unstable stdout\nc2: unstable stdout\n/);
+  assert.equal(record("echo").exit, 0);
+  assert.match(readFileSync(join(cwd, "named.trace"), "utf8"), /\n{"type":"case","id":"c1","name":"first one","args":\["a"\],"stdin":"",/);
+  const replay = (...rest: string[]) => bloodify(["replay", "named.trace", ...rest]).stdout;
+  assert.match(replay("--", "echo", "x"), /^FAIL c1 "first one"\n {2}stdout: [^]*\nFAIL c2\n/);
+  // Only the failed case is listed.
+  assert.match(replay("--", "sh", "-c", '[ "$1" = b ] || echo "$1"', "sh"), /^FAIL c2\n[^]*\n2 cases, 1 failed\nhint/);
+  assert.deepEqual(JSON.parse(replay("--json", "--", "echo")).cases, [{ id: "c1", name: "first one", pass: true, diffs: [] }, { id: "c2", pass: true, diffs: [] }]);
 });
 
 test("replay --ignore stderr", () => {

@@ -1,0 +1,63 @@
+namespace port
+
+/// In-memory stand-ins for what `run` needs. Each `provide { Fakes }` starts them empty.
+layer Fakes = { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture }
+
+/// What a run did, named like `out` in a trace case.
+struct Out { exit: u8, stdout: str, stderr: str }
+
+/// Run the port on a trace case's `args`. Call it once per `provide`, because the fakes keep their state.
+///
+/// To test stdin too, add `std.sys.Stdio.Capture.feed_text`.
+fn run_case(args: Vec<str>) -> Out
+    needs { std.sys.Env, std.sys.Env.TestControl, std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl }
+    fails { std.Malformed, std.sys.IoError } {
+    for arg in args { std.sys.Env.Test.push_arg(arg) }
+    let exit = run()?
+    Out { exit, stdout: std.sys.Stdio.Capture.stdout_text()?, stderr: std.sys.Stdio.Capture.stderr_text()? }
+}
+
+test "prints the files in the order of the arguments" {
+    provide { Fakes } {
+        std.sys.Fs.write("a.txt", b"one\n")?
+        std.sys.Fs.write("b.txt", b"two\n")?
+        let out = run_case(["b.txt", "a.txt"])?
+        assert out.exit == 0
+        assert out.stdout == "two\none\n"
+        assert out.stderr == ""
+    }
+}
+
+test "no argument is a usage error" {
+    provide { Fakes } {
+        let out = run_case([])?
+        assert out.exit == 2
+        assert out.stdout == ""
+        assert out.stderr == "usage: port FILE...\n"
+    }
+}
+
+test "a file that is not UTF-8 is read as Node does" {
+    provide { Fakes } {
+        std.sys.Fs.write("raw", b"a\xFFb\xE2\x82c\n")?
+        assert run_case(["raw"])?.stdout == "a\u{FFFD}b\u{FFFD}c\n"
+    }
+}
+
+test "a file that cannot be read gives the name of Node's error" {
+    provide { Fakes } {
+        let out = run_case(["gone"])?
+        assert out.exit == 2
+        assert out.stdout == ""
+        assert out.stderr == "port: cannot read gone: ENOENT\n"
+    }
+    provide { Fakes } {
+        std.sys.Fs.create_dir("folder")?
+        assert run_case(["folder"])?.stderr == "port: cannot read folder: EISDIR\n"
+    }
+}
+
+test "an error without a name in the table keeps its number" {
+    assert node_error(.Other { code: 36 }) == "ENAMETOOLONG"
+    assert node_error(.Other { code: 9999 }).contains("9999")
+}

@@ -8,19 +8,20 @@ export const TRAP_EXIT = 101;
 export type Diff =
   | { field: "exit"; expected: number; actual: number }
   | { field: "stdout" | "stderr"; expected: Stream; actual: Stream };
-export type CaseResult = { id: string; pass: boolean; fault?: string; diffs: Diff[] };
+export type CaseResult = { id: string; name?: string; pass: boolean; fault?: string; diffs: Diff[] };
 export type ReplayOptions = { ignoreStderr?: boolean };
 
 export function replay(trace: Trace, cmd: string[], options: ReplayOptions = {}): CaseResult[] {
   const { env, timeout_ms } = trace.header;
   return trace.cases.map((c) => {
+    const named = c.name === undefined ? { id: c.id } : { id: c.id, name: c.name };
     const actual = run(cmd, c, { env, timeout_ms });
-    if ("fault" in actual) return { id: c.id, pass: false, fault: actual.fault, diffs: [] };
+    if ("fault" in actual) return { ...named, pass: false, fault: actual.fault, diffs: [] };
     const diffs = diff(c.out, actual, options);
     if (actual.exit === TRAP_EXIT) {
-      return { id: c.id, pass: false, fault: `trapped (exit ${TRAP_EXIT})`, diffs };
+      return { ...named, pass: false, fault: `trapped (exit ${TRAP_EXIT})`, diffs };
     }
-    return { id: c.id, pass: diffs.length === 0, diffs };
+    return { ...named, pass: diffs.length === 0, diffs };
   });
 }
 
@@ -43,13 +44,17 @@ export function summarize(results: CaseResult[]) {
   return { pass: failed === 0, total: results.length, failed, cases: results };
 }
 
+/** Only the cases that failed, then the totals. */
 export function formatResults(results: CaseResult[]): string {
   const { total, failed } = summarize(results);
-  return [...results.flatMap((r) => formatResult(r, r.id)), `${total} cases, ${failed} failed`].join("\n");
+  return [...results.filter((r) => !r.pass).flatMap((r) => formatResult(r, title(r))), `${total} cases, ${failed} failed`].join("\n");
 }
 
-export const formatResult = ({ pass, fault, diffs }: CaseResult, name: string): string[] => [
-  `${pass ? "ok  " : "FAIL"} ${name}${fault ? `: ${fault}` : ""}`,
+/** The name is quoted, so that a line break in it cannot look like another result. */
+export const title = ({ id, name }: Pick<CaseResult, "id" | "name">): string => (name === undefined ? id : `${id} ${JSON.stringify(name)}`);
+
+export const formatResult = ({ fault, diffs }: CaseResult, name: string): string[] => [
+  `FAIL ${name}${fault ? `: ${fault}` : ""}`,
   ...diffs.flatMap(formatDiff),
 ];
 
