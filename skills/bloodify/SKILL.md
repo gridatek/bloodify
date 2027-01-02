@@ -5,7 +5,7 @@ description: Port a command-line program, or a single JavaScript or TypeScript f
 
 # Port a program or a function to Blood
 
-For any input, the port of a program must print the same stdout and stderr and exit with the same code as the original. The port of a function must return the same result or throw the same error. The [README](https://github.com/gridatek/bloodify/blob/v0.2.0/README.md) explains each command.
+For any input, the port of a program must print the same stdout and stderr and exit with the same code as the original. The port of a function must return the same result or throw the same error. The [README](https://github.com/gridatek/bloodify/blob/v0.3.0/README.md) explains each command.
 
 ## Rules
 
@@ -14,31 +14,39 @@ For any input, the port of a program must print the same stdout and stderr and e
 - **Never look for held-out inputs**, the ones the user keeps for `gate`. If you come across them, stop reading and tell the user. Inputs you make up yourself are fine, but they are not held-out.
 - **Ask before you read a function's trace that the user recorded.** It holds real arguments and results as plain text, which can include passwords and personal data. `check` and `replay` print parts of it when a case differs, so running them counts as reading it.
 - **Ask the user before you use `--allow`.** Say what the original needs it for, and wait for the answer.
+- **Do not start `bloodify port` unless the user asks.** It starts another agent, which is not sandboxed and can cost money.
 
 ## Steps
 
+**If your task names recorded runs and says that nobody can answer questions, `bloodify port` started you.** Then do only steps 3, 6, 7, 8 and 9, with the paths and `--allow` from the task:
+- Never write to the trace or record over it, or the work stops. When `fuzz` finds a difference, fix the port and run `fuzz` again.
+- Skip step 6 if the port folder already has a package.
+- Do not do what needs the user's answer first. If you cannot go on without it, stop and say what you need. End with what is unclear or untested.
+
 1. **Know what to port.**
-   - If the user has not chosen, read the code and [What to port first](https://github.com/gridatek/bloodify/blob/v0.2.0/docs/what-to-port.md). Suggest up to three candidates, each with why it fits and what would not be checked. One is enough if only one fits: say why the others do not. If nothing fits, say so. Check the tools (step 2) before you ask, then wait for the user to choose.
-   - For a single JavaScript or TypeScript function, follow [Port one function of a Node app](https://github.com/gridatek/bloodify/blob/v0.2.0/docs/porting-a-function.md) in place of steps 4, 5, 6 and 9 (inputs, recording, the template and `fuzz`). The rules and the other steps still apply: checking the tools, reading the original, the Blood tips, `check` and the handover.
-2. **Check the tools.** `bloodify doctor` must pass, and `bloodify --help` must list `check` and `fuzz`. If not, see [Install](https://github.com/gridatek/bloodify/blob/v0.2.0/README.md#install).
+   - If the user has not chosen, check the tools (step 2), then run `bloodify analyze <folder>`. It is a rough guide from a text search, so read the code of the files it ranks first, and [What to port first](https://github.com/gridatek/bloodify/blob/v0.3.0/docs/what-to-port.md). Suggest up to three candidates, each with why it fits and what would not be checked. One is enough if only one fits: say why the others do not. If nothing fits, say so. Then wait for the user to choose.
+   - For a single JavaScript or TypeScript function, follow [Port one function of a Node app](https://github.com/gridatek/bloodify/blob/v0.3.0/docs/porting-a-function.md) in place of steps 4, 5, 6 and 9 (inputs, recording, the template and `fuzz`). The rules and the other steps still apply: checking the tools, reading the original, the Blood tips, `check` and the handover.
+2. **Check the tools.** `bloodify doctor` must pass, and `bloodify --help` must list `analyze` and `port`. If not, see [Install](https://github.com/gridatek/bloodify/blob/v0.3.0/README.md#install).
 3. **Read the original.** List its options, exit codes and error messages, and what it reads besides arguments and stdin.
 4. **Write inputs** in `in.jsonl`, one case per line: `{"args":["--lower"],"stdin":"Hello World"}`. Cover every branch and error, plus empty input, line endings, Unicode, and bytes that are not UTF-8 (`"stdin":{"b64":"/w=="}`). Add a `"name"` that says what the case tests, because reports show it. A short script is easier than typing these.
 5. **Record**, in the folder where you will also run `check`:
    `bloodify record --inputs in.jsonl --out trace.jsonl -- <original command>`
-   If the original uses the time or random values, first follow [Programs that use the time or random values](https://github.com/gridatek/bloodify/blob/main/README.md#programs-that-use-the-time-or-random-values).
+   If the original uses the time or random values, first run the two `git` commands of step 6, then follow [Programs that use the time or random values](https://github.com/gridatek/bloodify/blob/v0.3.0/README.md#programs-that-use-the-time-or-random-values) with the files in `/tmp/bloodify-template/templates/fixed`.
    If the original writes files, add `--fixture DIR`: each case then runs in a fresh copy of that folder, and the files are compared. File names in `args` are relative to it. Writes outside the copy are not caught, so tell the user about those.
    Read the recorded outputs, and add inputs for anything still untested.
+   If the user wants an agent to do the rest unattended, stop here and give them this command, with what [Repeat until `check` passes](https://github.com/gridatek/bloodify/blob/v0.3.0/README.md#repeat-until-check-passes) says about the risks:
+   `bloodify port trace.jsonl --port port -- <agent command>`
 6. **Start the port.** Get only the template, because the repository also holds finished ports and the held-out inputs of its examples:
 
    ```sh
-   git clone --branch v0.2.0 --depth 1 --filter=blob:none --sparse https://github.com/gridatek/bloodify /tmp/bloodify-template
-   git -C /tmp/bloodify-template sparse-checkout set templates/port templates/files templates/function/port
+   git clone --branch v0.3.0 --depth 1 --filter=blob:none --sparse https://github.com/gridatek/bloodify /tmp/bloodify-template
+   git -C /tmp/bloodify-template sparse-checkout set templates/port templates/files templates/fixed templates/function/port
    cp -r /tmp/bloodify-template/templates/port port
    ```
 
-   If the original reads files, copy `templates/files` instead. It has the names of Node's errors in `node_error.blood`.
+   If the original reads files, copy `templates/files` instead. It has the names of Node's errors in `node_error.blood`. If the trace's header has `BLOODIFY_FIXED`, also copy `templates/fixed/fixed.blood` into the port.
 
-   Read [Start a port](https://github.com/gridatek/bloodify/blob/v0.2.0/README.md#start-a-port). Rename the package, its `entry` and the namespaces from `port` to your program's name. Keep only the `caps`, `needs` and fakes that it uses.
+   Read [Start a port](https://github.com/gridatek/bloodify/blob/v0.3.0/README.md#start-a-port). Rename the package, its `entry` and the namespaces from `port` to your program's name. Keep only the `caps`, `needs` and fakes that it uses.
 7. **Port it.** Blood is new, so look things up instead of guessing:
    - Read `blood guide`, then `blood guide std`, `language`, `bytes` and `traps`.
    - In `port/`, `blood map --sig 'std.text.*'` lists the functions of one part of the library, and `blood show std.text.trim` explains one. Do not list all of `std.*`, which is more than 9,000 lines. Look up each function that the output depends on, because the same name can behave differently. Integers have a fixed size.

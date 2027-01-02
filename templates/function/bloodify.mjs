@@ -1,5 +1,5 @@
 // Port one function of a Node app to Blood. Copy this file into the app. It needs Node 22.18 or newer.
-// How to use it: https://github.com/gridatek/bloodify/blob/v0.2.0/docs/porting-a-function.md
+// How to use it: https://github.com/gridatek/bloodify/blob/v0.3.0/docs/porting-a-function.md
 import { hash } from "node:crypto";
 import { closeSync, existsSync, ftruncateSync, openSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, relative, resolve } from "node:path";

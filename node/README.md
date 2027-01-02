@@ -29,7 +29,7 @@ bloodify doctor
 The repository has a small Node program and its Blood port:
 
 ```sh
-git clone --branch v0.2.0 https://github.com/gridatek/bloodify
+git clone --branch v0.3.0 https://github.com/gridatek/bloodify
 cd bloodify/examples/slug
 bloodify record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
 bloodify gate trace.jsonl --port port --held-out held.jsonl
@@ -44,7 +44,7 @@ Not sure what to port? `bloodify analyze my-project` ranks its JavaScript, TypeS
 ## More
 
 - [Documentation](https://github.com/gridatek/bloodify#readme), which also covers the main version, written in Blood
-- [Skill for coding agents](https://github.com/gridatek/bloodify/tree/v0.2.0/skills/bloodify)
-- [Starter port to copy](https://github.com/gridatek/bloodify/tree/v0.2.0/templates/port)
-- [Port one function of a Node app](https://github.com/gridatek/bloodify/blob/v0.2.0/docs/porting-a-function.md)
+- [Skill for coding agents](https://github.com/gridatek/bloodify/tree/v0.3.0/skills/bloodify)
+- [Starter port to copy](https://github.com/gridatek/bloodify/tree/v0.3.0/templates/port)
+- [Port one function of a Node app](https://github.com/gridatek/bloodify/blob/v0.3.0/docs/porting-a-function.md)
 - [Changelog](https://github.com/gridatek/bloodify/blob/main/CHANGELOG.md)
