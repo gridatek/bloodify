@@ -1,6 +1,8 @@
 # Bloodify
 
-Port existing programs to the [Blood language](https://blood-lang.org) piece by piece, and check every step against the original.
+Port your Rust, Node, Python, Go or C program to the [Blood language](https://blood-lang.org), and check every step against the original. You can let a coding agent do the port: the gate also tries inputs that the agent never saw.
+
+**[bloodify.dev](https://bloodify.dev)**
 
 1. **Record** what the original does.
 2. **Replay** the same inputs against the Blood port.
@@ -50,6 +52,8 @@ bloodify record --inputs in.jsonl --out trace.jsonl -- node slug.mjs
 bloodify replay trace.jsonl -- port/slug
 bloodify gate trace.jsonl --port port --held-out held.jsonl
 ```
+
+**The original can be in any language**, because Bloodify only runs it. [`originals`](examples/slug/originals) has the same program in Rust, Python, Go and C, and `sh languages.sh` gates the same port against each. Two things are narrower: [`analyze`](#choose-what-to-port) reads only JavaScript, TypeScript and Python, and [single functions](#port-one-function-of-a-node-app) need a Node app.
 
 None of these commands check network side effects. They compare the files that a program writes only when you [ask for it](#programs-that-write-files).
 

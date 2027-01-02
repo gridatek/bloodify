@@ -45,6 +45,9 @@ jobs:
           (cd blood && blood build -o "$RUNNER_TEMP/bloodify")
           BLOODIFY_BIN="$RUNNER_TEMP/bloodify" node --test --test-reporter=tap test/cli.test.ts test/gate.test.ts test/slug.test.ts test/port.test.ts test/function.test.ts test/fixed.test.ts | tee blood.tap
           grep -qx '# skipped 0' blood.tap
+      - name: Gate the slug port against the same program in Rust, Python, Go and C
+        working-directory: examples/slug
+        run: BLOODIFY="$RUNNER_TEMP/bloodify" sh languages.sh
       - name: Pack the npm package and install it outside the repository
         run: |
           (cd node && npm pack --pack-destination "$RUNNER_TEMP")
