@@ -159,6 +159,34 @@ A trace holds the arguments, stdin and output of each case, but not the files th
 
 In the input file, leave out `stdin` when the program does not read it.
 
+## Programs that use the time or random values
+
+`record` rejects a program whose output changes from run to run. [`templates/fixed`](templates/fixed) fixes the clock and the random values of a Node or Python program, and gives its port the same ones.
+
+1. Copy `fixed.mjs` or `fixed.py` next to the original, and record through it. `BLOODIFY_FIXED` is a time in milliseconds since 1970, and the random values also follow from it:
+
+   ```sh
+   export BLOODIFY_FIXED=1700000000000 TZ=UTC
+   bloodify record --inputs in.jsonl --out trace.jsonl --env BLOODIFY_FIXED --env TZ -- node --import ./fixed.mjs app.mjs
+   bloodify record --inputs in.jsonl --out trace.jsonl --env BLOODIFY_FIXED --env TZ -- python3 fixed.py app.py
+   ```
+
+2. Copy `fixed.blood` into the port, change its namespace, and call the program like this in `main`. Its `caps` need `.Env` and `.Clock` or `.Random`:
+
+   ```blood
+   let at = fixed_at()
+   provide { FixedClock(at), FixedRandom(at) } { run()? }
+   ```
+
+The trace holds `BLOODIFY_FIXED`, so `replay`, `check`, `fuzz` and `gate` need nothing more. Without that variable, the port uses the real clock and random values.
+
+- **The port must draw random values in the same order and number of bytes.** `random_unit()` in `fixed.blood` is `Math.random()` and `random.random()`, which take 7 bytes. For anything else, such as `random.choice`, port how the original turns bytes into a value.
+- **Record again with another time**, because a port that hard-codes one passes with that one. Every case in a trace has the same time and starts with the same random values.
+- **The clock stands still**, so elapsed times are 0, and a program that loops until some time has passed never ends. Waiting works: `setTimeout`, `time.sleep` and `asyncio.sleep` take their real time.
+- **Not fixed:** programs that the original starts, file times, `crypto.randomInt`, `crypto.randomFill`, `Intl.DateTimeFormat` without a date, `time.monotonic`, and packages in C that read the clock or random values themselves. `record` rejects most of these as unstable, but it cannot notice one that prints only the date.
+- **Python runs its own `datetime` written in Python**, where the text of a few errors can differ. A package in C that needs the other one, such as NumPy or pandas, does not load. A program that sets its own seed keeps its own random values, which a port can only match with Python's generator.
+- **Whoever can set `BLOODIFY_FIXED` for the port in real use can predict its random values.** If they make passwords or tokens, take `FixedRandom` out of `main` before you ship the port.
+
 ## Permissions
 
 A port could pass by running the original program, or by reading files it should not see. `gate` refuses a port that is able to, before any of its code runs:
@@ -180,9 +208,9 @@ If the original really needs more, whoever runs `gate` or `check` allows it with
 node --test '**/*.test.ts'
 ```
 
-The second command needs Node, and `wasm-ld` from the `lld` package. It tests the Node version and compares the two. Tests that need Blood are skipped when it is not installed.
+The second command needs Node, Python, and `wasm-ld` from the `lld` package. It tests the Node version and compares the two. Tests that need Blood or Python are skipped when it is not installed.
 
-`cli.test.ts`, `gate.test.ts`, `slug.test.ts` and `function.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set. CI runs them on both, and all but the last on the npm package installed outside the repository. It also runs `tsc --project test/typescript-app`.
+`cli.test.ts`, `gate.test.ts`, `slug.test.ts`, `function.test.ts` and `fixed.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set. CI runs them on both, and all but the last two on the npm package installed outside the repository. It also runs `tsc --project test/typescript-app`.
 
 ## License
 

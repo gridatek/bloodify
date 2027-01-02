@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Programs that use the time or random values: `templates/fixed` fixes both while recording a Node or Python program, and gives the port the same ones.
+
 ## 0.2.0
 
 Still an early preview, checked on Blood 0.0.30 only. Traces recorded with 0.1.0 still work.
