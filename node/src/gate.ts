@@ -123,7 +123,7 @@ function refuseRecorded(inputs: Input[], trace: Trace): void {
 }
 
 /** Without this, a missing Clang would read as a bug in the port. */
-function refuseBrokenToolchain(): void {
+export function refuseBrokenToolchain(): void {
   const broken = doctor().filter((c) => c.status !== "ok");
   if (broken.length === 0) return;
   throw new UsageError(`the Blood toolchain itself fails bloodify doctor, so the port was not judged\n${formatChecks(broken)}`);

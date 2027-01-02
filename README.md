@@ -6,7 +6,7 @@ Port existing programs to the [Blood language](https://blood-lang.org) piece by 
 2. **Replay** the same inputs against the Blood port.
 3. **Gate** on any difference.
 
-Early preview: `doctor`, `analyze`, `record`, `replay`, `worth-it`, `fuzz`, `check` and `gate` work, for command-line programs and for single functions of a Node app. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
+Early preview: `doctor`, `analyze`, `record`, `replay`, `worth-it`, `fuzz`, `check`, `gate` and `port` work, for command-line programs and for single functions of a Node app. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -155,6 +155,25 @@ For one project, copy it to `.claude/skills/` in that project instead. Then ask 
 
 Keep your held-out inputs out of the folders where the agent works.
 
+### Repeat until `check` passes
+
+`port` starts an agent for you, runs `check`, and starts it again with the failure until `check` passes. Record the trace first, then run it in the same folder:
+
+```sh
+bloodify port trace.jsonl --port port -- <agent command>
+```
+
+The agent command must read its task from stdin and work without asking you anything. For Claude Code, that is `claude -p` with the permissions you choose.
+
+- **The agent is not sandboxed.** It can read, change and delete whatever you can. Use a container if that worries you, and keep held-out inputs where it cannot read them.
+- **Every round can cost money.** It stops after 5 rounds, or `--rounds N`, and when the same failure comes back. There is no time limit on a round.
+- **The agent sees recorded values.** It can read the trace, and the failures show parts of it.
+- **It stops when the agent changed the trace or the original**, with exit code 2, and does not undo the change. It compares the files named in the original's command, and runs the original on the trace again. A change elsewhere that no recorded case shows goes unnoticed.
+- **It takes the same `--allow` and `--ignore stderr` as `check`.** A port that reads files needs `--allow Fs`. The task tells the agent what you allow, and that only you can allow more. Review what the port does with it, as under [Permissions](#permissions).
+- **You can run it again.** When the port folder already has a package, it runs `check` first. If that passes, it does not start the agent. If not, the agent gets that failure in round 1.
+
+It never runs `gate`, so do that yourself afterwards. Exit codes: 0 when `check` passes, 1 when it gives up, 2 when it cannot go on.
+
 ## Port one function of a Node app
 
 [Port one function of a Node app](docs/porting-a-function.md) replaces a single JavaScript or TypeScript function with Blood, and the app calls it as before. Do it for Blood's checks, not for speed. [`examples/vary`](examples/vary) is a web server with such a function.
@@ -226,7 +245,7 @@ node --test '**/*.test.ts'
 
 The second command needs Node, and `wasm-ld` from the `lld` package. It tests the Node version and compares the two. Tests that need Blood are skipped when it is not installed.
 
-`cli.test.ts`, `gate.test.ts`, `slug.test.ts` and `function.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set. CI runs them on both, and all but the last on the npm package installed outside the repository. It also runs `tsc --project test/typescript-app`.
+`cli.test.ts`, `gate.test.ts`, `port.test.ts`, `slug.test.ts` and `function.test.ts` run the program named by `BLOODIFY_BIN`, and the Node version when it is not set. CI runs them on both, and all but the last on the npm package installed outside the repository. It also runs `tsc --project test/typescript-app`.
 
 ## License
 

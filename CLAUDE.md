@@ -16,16 +16,16 @@ It records what the original does, replays the same inputs against the port, and
 - **Main version: Blood**, in `blood/`. Checked on 0.0.30, no dependencies, no C code (`ffi`, `std.os.Libc`). Users build it from GitHub and need no Node.
 - **Reference: Node**, in `node/`. When the two differ, Blood is wrong unless `docs/blood-cli.md` lists the difference. A feature is done when both have it. It is also the npm package.
 - The Node version is TypeScript run directly by Node (22.18+), no runtime dependencies. Only `npm pack` builds it: `node/build.ts` strips the types into `dist/`, because Node does not run TypeScript in `node_modules`. Erasable syntax only: no enums, namespaces or parameter properties.
-- Tests: `blood test` in `blood/`, and `node --test '**/*.test.ts'`. Name `*.test.ts`, because a bare `node --test` also counts `test/bloodify.ts` as a passing test. `BLOODIFY_BIN=<program>` points `cli.test.ts`, `gate.test.ts`, `slug.test.ts` and `function.test.ts` at another build of the CLI.
+- Tests: `blood test` in `blood/`, and `node --test '**/*.test.ts'`. Name `*.test.ts`, because a bare `node --test` also counts `test/bloodify.ts` as a passing test. `BLOODIFY_BIN=<program>` points `cli.test.ts`, `gate.test.ts`, `port.test.ts`, `slug.test.ts` and `function.test.ts` at another build of the CLI.
 
 ## Layout
 
 ```
-blood/           the main CLI, in Blood (docs/blood-cli.md): main args json files temp trace run record replay time fuzz doctor permissions gate analyze, and *_tests.blood
+blood/           the main CLI, in Blood (docs/blood-cli.md): main args json files temp trace run record replay time fuzz doctor permissions gate analyze port, and *_tests.blood
 node/            the reference CLI, for Node: package.json, README.md for npm, build.ts
-  src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts time.ts fuzz.ts gate.ts permissions.ts analyze.ts
+  src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts time.ts fuzz.ts gate.ts permissions.ts analyze.ts port.ts
   test/          its unit tests
-test/            tests that any version must pass: bin call-from-node cli function gate slug template. bloodify.ts picks the program they run.
+test/            tests that any version must pass: bin call-from-node cli function gate port slug template. bloodify.ts picks the program they run.
                  versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other.
                  typescript-app/ is for function.test.ts, and CI type-checks it
 examples/slug/   slug.mjs in.jsonl held.jsonl port/
@@ -52,6 +52,7 @@ bloodify worth-it trace.jsonl
 bloodify fuzz   trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
 bloodify check  trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
 bloodify gate   trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
+bloodify port   trace.jsonl --port <blood pkg> [--rounds N] [--ignore stderr] [--allow CAP]... -- <agent cmd>
 ```
 
 Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 usage error, broken toolchain or unusable original.
@@ -76,6 +77,12 @@ Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 
 - `gate` gives the numbers of the held-out cases that differ, never their names or values. When a Blood step fails, it runs `doctor` to tell a broken toolchain from a broken port.
 - With `--ignore stderr`, `gate` lists the cases where the original exits 1, since a crashing port can pass them.
 - `gate` output must say that file and network side effects are not checked.
+- `port` loops a coding agent on `check`: each round sends the task and the last failure on stdin. It exits 0 when `check` passes, and 1 after `--rounds` (5)
+  or when a failure comes back. It never runs `gate` and has no held-out option, because the agent would learn the held-out cases.
+- When the port folder already has a package, `port` runs `check` first. A pass ends it without starting the agent, and a failure goes into round 1 and counts as seen.
+- `port` passes `--allow` and `--ignore stderr` on to `check`. The task says what is allowed, and that only the user can allow more.
+- `port` exits 2 when the agent changed the trace, a file named in the original's command, or what the original prints for a recorded case. It says that the agent
+  is not sandboxed and costs money, and checks the toolchain and the original before the first round.
 - Keep held-out files out of the porting agent's workspace. What the agent can read, it can hard-code.
 - The permissions step refuses a port that could run the original program or read files, before any port code runs. Every package
   in the port's workspace must list `caps` from `.Env .Stdio .Tty .Clock .Random .Scheduler`, without `ffi`,

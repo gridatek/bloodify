@@ -7,6 +7,7 @@ import { doctor, formatChecks } from "./doctor.ts";
 import { formatFuzzed, formatInputs, fuzz } from "./fuzz.ts";
 import { gate, refuseChangedOriginal } from "./gate.ts";
 import { ALLOWABLE } from "./permissions.ts";
+import { port } from "./port.ts";
 import { record } from "./record.ts";
 import { formatResults, replay, summarize } from "./replay.ts";
 import { formatComparison, formatWorth, measure } from "./time.ts";
@@ -22,6 +23,7 @@ const USAGE = `usage:
   bloodify fuzz trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
   bloodify check trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
   bloodify gate trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
+  bloodify port trace.jsonl --port <blood pkg> [--rounds N] [--ignore stderr] [--allow CAP]... -- <agent cmd>
 
 exit codes: 0 pass, 1 mismatch or failed step, 2 usage error, broken toolchain or unusable original`;
 
@@ -45,6 +47,8 @@ function main([verb, ...rest]: string[]): number {
     case "check":
     case "gate":
       return runJudge(verb, rest);
+    case "port":
+      return runPort(rest);
     case "-h":
     case "--help":
       console.log(USAGE);
@@ -187,8 +191,7 @@ function runJudge(verb: "check" | "gate", argv: string[]): number {
       throw new UsageError(verb === "gate" ? "gate needs --port and --held-out" : "check needs --port");
     }
     const ignoreStderr = ignoresStderr(values.ignore);
-    const { allow } = values;
-    if (!allow.every((cap) => ALLOWABLE.includes(cap))) throw new UsageError(`--allow takes one of ${ALLOWABLE.join(", ")}`);
+    const allow = allowed(values.allow);
     const passed = gate({ trace: readTrace(positionals), port, heldOut, ignoreStderr, allow, print: console.log });
     console.log(`${verb} ${passed ? "passed" : "failed"}`);
     if (verb === "check" && passed) console.log("note: only gate tries held-out inputs");
@@ -196,6 +199,29 @@ function runJudge(verb: "check" | "gate", argv: string[]): number {
   } finally {
     console.log("note: file and network side effects are not checked");
   }
+}
+
+/** `check` in a loop with a coding agent. It has no option for held-out inputs, because the agent would learn from them. */
+function runPort(argv: string[]): number {
+  const [args, agent] = splitCommand(argv);
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      port: { type: "string" },
+      rounds: { type: "string", default: "5" },
+      ignore: { type: "string" },
+      allow: { type: "string", multiple: true, default: [] },
+    },
+  });
+  if (values.port === undefined) throw new UsageError("port needs --port");
+  const rounds = Number(values.rounds);
+  if (!Number.isSafeInteger(rounds) || rounds <= 0) throw new UsageError("--rounds must be a positive number");
+  const options = { port: values.port, rounds, agent, ignoreStderr: ignoresStderr(values.ignore), allow: allowed(values.allow) };
+  const passed = port({ trace: readTrace(positionals), file: positionals[0]!, ...options });
+  console.log(`port ${passed ? "passed" : "failed"}`);
+  if (passed) console.log("note: only gate tries held-out inputs\nnote: file and network side effects are not checked");
+  return passed ? 0 : 1;
 }
 
 function readTrace([file, ...extra]: string[]): Trace {
@@ -206,6 +232,11 @@ function readTrace([file, ...extra]: string[]): Trace {
 function ignoresStderr(ignore: string | undefined): boolean {
   if (ignore !== undefined && ignore !== "stderr") throw new UsageError("--ignore only takes stderr");
   return ignore === "stderr";
+}
+
+function allowed(allow: string[]): string[] {
+  if (!allow.every((cap) => ALLOWABLE.includes(cap))) throw new UsageError(`--allow takes one of ${ALLOWABLE.join(", ")}`);
+  return allow;
 }
 
 function splitCommand(argv: string[]): [args: string[], cmd: string[]] {

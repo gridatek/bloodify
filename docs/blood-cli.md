@@ -134,6 +134,12 @@ Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once.
 - **The same report** for this repository, npm's own code and about 1,500 Python files.
 - **One difference:** a file whose name really contains `�` is ranked by Blood. Node cannot tell it from a name that is not valid UTF-8, so it counts it as not read.
 
+## Checked for `port`
+
+Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once. Both give the agent the same task and print the same report.
+
+One difference: Blood starts the agent in its own process group, so that stopping Bloodify also stops the agent and what it started. An agent that opens the terminal itself to read from it would hang there, and works under Node.
+
 ## Done when
 
 - The shared tests pass against the Blood version in CI, with nothing skipped.

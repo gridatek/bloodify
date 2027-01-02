@@ -22,7 +22,7 @@ Done, and released in 0.2.0. [Section 3](#3-the-full-feature-set) turns the item
 | 1 | `check` | Runs every `gate` step except the held-out one | Done |
 | | [Agent skill](../skills/bloodify/SKILL.md) | Takes a coding agent from the original program to a port that passes `check` | Done |
 | 2 | [Call Blood from Node](calling-blood-from-node.md) | A test that shows whether single functions are possible | Done: they are |
-| 3 | Porting loop | The agent ports, `check` checks, repeat until it passes | Covered by `check` and the skill |
+| 3 | Porting loop | The agent ports, `check` checks, repeat until it passes | Done: [`port`](../README.md#repeat-until-check-passes) |
 | 4 | `fuzz` | Tries changed copies of the recorded inputs on the original and the port | Done |
 | | [Speed comparison](speed.md) | Times the original against the port | Measured and dropped |
 | 5 | [Single functions, JS/TS](porting-a-function.md) | Ports one function inside a running app | Done |
@@ -31,7 +31,7 @@ Done, and released in 0.2.0. [Section 3](#3-the-full-feature-set) turns the item
 
 **What calling Blood from Node showed:** an app can call a port that is built for WebAssembly, without `ffi` and with `gate` as it is. Each call costs about 0.13 ms, so single functions are worth porting for Blood's checks, not for speed. [The write-up](calling-blood-from-node.md) has the other ways and the numbers.
 
-**Why the porting loop has no command:** the [skill](../skills/bloodify/SKILL.md) already has the agent repeat `check` until it passes. A loop on `gate` would tell the agent which held-out cases fail, and after enough rounds they would no longer be held out.
+**Why `port` never runs `gate`:** it would tell the agent which held-out cases fail, and after enough rounds they would no longer be held out.
 
 **Why there is no speed comparison:** it would say "mostly startup" on every case recorded so far, and a general benchmark tool can time large inputs. [The measurements](speed.md) show how.
 
@@ -69,7 +69,7 @@ Section 2 covered these with docs and the skill, or dropped them. They now becom
 
 | Command | What it does | Rule |
 |---|---|---|
-| Porting loop | Starts the coding agent you choose, runs `check`, gives the agent the failures, and repeats until `check` passes or a round limit is reached | Never runs `gate`, and never shows the agent held-out inputs |
+| `port` (done) | Starts the coding agent you choose, runs `check`, gives the agent the failures, and repeats until `check` passes or a round limit is reached | Never runs `gate`, and never shows the agent held-out inputs |
 | `analyze` | Ranks what to port first in a project, with reasons | Says what it could not read |
 | `worth-it` (done) | Times the original on a trace and says how much is startup. It predicts no gain | Says so when it cannot tell |
 | Speed comparison (done) | `replay --time` times the original against the port, without startup | Never fails a port for being slow |

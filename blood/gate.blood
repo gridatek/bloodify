@@ -4,8 +4,8 @@ namespace bloodify
 /// (without it, the held-out step is left out), and `allow` holds the names from `ALLOWABLE` that the port may use.
 pub struct GateOptions { port: str, held_out: Option<str>, ignore_stderr: bool, allow: Vec<str> }
 
-/// Judge a port step by step. Returns false when the port fails, and fails when it cannot be judged.
-pub fn gate(trace: Trace, options: GateOptions) -> bool
+/// Judge a port step by step. Returns the step where the port fails, or "" when it passes, and fails when it cannot be judged.
+pub fn gate(trace: Trace, options: GateOptions) -> str
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
     fails { Interrupted, UsageError } {
     let port = options.port.clone()
@@ -18,16 +18,17 @@ pub fn gate(trace: Trace, options: GateOptions) -> bool
 }
 
 /// `program` is where the fresh build of the port goes.
-fn judge_port(trace: Trace, options: GateOptions, given: Option<Vec<Given>>, program: str) -> bool
+fn judge_port(trace: Trace, options: GateOptions, given: Option<Vec<Given>>, program: str) -> str
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
     fails { Interrupted, UsageError } {
     let env: Vec<(str, str)> = [("BLOOD_NO_VERDICT_CACHE", "1")]
 
     // Comes before any of the port's code runs, since a test that can write files could change the port.
     let Excess { detail, fault } = excess(options.port, options.allow, env)?
-    if !step("permissions", detail) {
+    let refused = step("permissions", detail)
+    if refused != "" {
         if fault { refuse_broken_toolchain()? }
-        return false
+        return refused
     }
     if !options.allow.is_empty() {
         print("warn --allow ${std.text.join(options.allow, ", ")}: gate cannot tell how the port uses this, so review it before you trust a pass")
@@ -41,9 +42,10 @@ fn judge_port(trace: Trace, options: GateOptions, given: Option<Vec<Given>>, pro
         }
         // No time limit: Blood limits each test itself, and a large port may build for long.
         let got = run(cmd, Input { args: [], stdin: [] }, RunOptions { timeout_ms: 0, env: env.clone(), cwd: options.port.clone() })?
-        if !step("blood $name", problem(got, 0)) {
+        let failed = step("blood $name", problem(got, 0))
+        if failed != "" {
             refuse_broken_toolchain()?
-            return false
+            return failed
         }
     }
 
@@ -52,19 +54,19 @@ fn judge_port(trace: Trace, options: GateOptions, given: Option<Vec<Given>>, pro
 
     let replayed = replay(trace, [program.clone()], options.ignore_stderr)?
     let report = if count_failed(replayed) > 0 { format_results(replayed) } else { "" }
-    let passed = step("replay of ${count(trace.cases.len())}", report)
+    let differs = step("replay of ${count(trace.cases.len())}", report)
     if options.ignore_stderr { warn_exits(trace) }
-    if !passed { return false }
-    let .Some(inputs) = given else { return true }
+    if differs != "" { return differs }
+    let .Some(inputs) = given else { return "" }
 
     let held = record(inputs, trace.header)?
     if !held.rejected.is_empty() {
         fail UsageError { message: "the original is unusable on the held-out inputs\n${std.text.join(held.rejected, "\n")}" }
     }
     let unseen = without_contents(replay(held.trace, [program.clone()], options.ignore_stderr)?)
-    let ok = step("held-out replay of ${count(inputs.len())}", unseen)
+    let unseen_differs = step("held-out replay of ${count(inputs.len())}", unseen)
     if options.ignore_stderr { warn_exits(held.trace) }
-    ok
+    unseen_differs
 }
 
 /// A wrong folder or a changed original must not be blamed on the port.
@@ -78,10 +80,12 @@ pub fn refuse_changed_original(trace: Trace, ignore_stderr: bool)
     }
 }
 
-fn step(name: str, detail: str) -> bool needs { std.sys.Stdio } {
+/// Returns what it printed when the step failed, and "" when it passed.
+fn step(name: str, detail: str) -> str needs { std.sys.Stdio } {
     let passed = detail == ""
-    print(format_checks([Check { name: name.clone(), status: if passed { .Ok } else { .Fail }, detail: detail.clone() }]))
-    passed
+    let line = format_checks([Check { name: name.clone(), status: if passed { .Ok } else { .Fail }, detail: detail.clone() }])
+    print(line)
+    if passed { "" } else { line }
 }
 
 fn warn_exits(trace: Trace) needs { std.sys.Stdio } {
@@ -129,7 +133,7 @@ fn refuse_recorded(inputs: [Given], trace: Trace) fails { UsageError } {
 fn key_of(given: Given) -> str { "${stringify(given.args)}${stringify(encode(decode(given.stdin)))}" }
 
 /// Without this, a missing Clang would read as a bug in the port.
-fn refuse_broken_toolchain()
+pub fn refuse_broken_toolchain()
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted, UsageError } {
     let broken: Vec<Check> = []
