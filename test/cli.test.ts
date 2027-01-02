@@ -240,8 +240,10 @@ test("fuzz: 0 when nothing differs, 1 when something does, with the inputs in --
 });
 
 test("fuzz does not shorten an input where the port times out, and stops when a shorter one does", () => {
+  // Every program below must start within this limit, also on a slow machine. Each of the six hangs takes all of it.
+  const limit = 2000;
   writeFileSync(join(cwd, "hang.jsonl"), '{"args":[],"stdin":"one b\\ntwo\\nthree\\n"}\n');
-  assert.equal(bloodify(["record", "--inputs", "hang.jsonl", "--out", "hang.trace", "--timeout", "300", "--", "cat"]).exit, 0);
+  assert.equal(bloodify(["record", "--inputs", "hang.jsonl", "--out", "hang.trace", "--timeout", String(limit), "--", "cat"]).exit, 0);
   const portRuns = (script: string) => {
     rmSync(join(cwd, "port-runs"), { force: true });
     const r = bloodify(["fuzz", "hang.trace", "--runs", "3", "--seed", "1", "--", "sh", "-c", `echo >> port-runs; ${script}`]);
@@ -250,7 +252,7 @@ test("fuzz does not shorten an input where the port times out, and stops when a 
   };
   const hangs = portRuns("exec sleep 30");
   assert.equal(hangs.runs, 3);
-  assert.match(hangs.stdout, /: timed out after 300 ms\n3 inputs: 0 matched, 3 differed, 0 skipped\n$/);
+  assert.ok(hangs.stdout.endsWith(`: timed out after ${limit} ms\n3 inputs: 0 matched, 3 differed, 0 skipped\n`), hangs.stdout);
   // Wrong on every input, and the first shorter one, which is empty, hangs.
   const later = portRuns('x=$(cat); [ -n "$x" ] || exec sleep 30');
   assert.equal(later.runs, 6);
