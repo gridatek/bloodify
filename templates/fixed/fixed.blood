@@ -1,0 +1,52 @@
+namespace port
+
+// The values that fixed.mjs and fixed.py give the original, for its port. In `main`:
+//
+//     let at = fixed_at()
+//     provide { FixedClock(at), FixedRandom(at) } { run()? }
+
+/// The time in BLOODIFY_FIXED, in milliseconds since 1970, or `None` in normal use.
+pub fn fixed_at() -> Option<u64> needs { std.sys.Env } {
+    try { std.num.parse_u64(std.sys.Env.var("BLOODIFY_FIXED")?)? }
+}
+
+/// The real clock, or one that stands still.
+pub layer FixedClock(at: Option<u64>): std.sys.Clock needs { std.sys.Clock } {
+    fn now() -> u64 { if at is .Some(_) { 0 } else { std.sys.Clock.now() } }
+    fn wall() -> std.time.Timestamp {
+        match at {
+            .Some(ms) => std.time.Timestamp { ns: ms.to_i64() * 1_000_000 },
+            .None => std.sys.Clock.wall(),
+        }
+    }
+    fn zone_offset(t: std.time.Timestamp) -> i64 fails { std.sys.IoError } { std.sys.Clock.zone_offset(t)? }
+    fn sleep(d: std.time.Duration) { std.sys.Clock.sleep(d) }
+}
+
+/// The real random bytes, or the ones that the original gets. Every draw takes the next bytes.
+pub layer FixedRandom(at: Option<u64>): std.sys.Random needs { std.sys.Random } {
+    let used: std.sync.Shared<std.sync.Mutex<u64>> = std.sync.Shared.new_mutex<u64>(0)
+    fn bytes(n: u64) -> Vec<u8> fails { std.os.Errno } {
+        match at {
+            .Some(seed) => {
+                let from = std.sync.Shared.with_mutex<u64, u64>(used, |mut used: u64| -> u64 {
+                    used += n
+                    used - n
+                })
+                let out: Vec<u8> = []
+                for i in from..from + n {
+                    out.push((std.rand.splitmix_word(seed, i / 8) >> (56 - 8 * (i % 8))).to_u8())
+                }
+                out
+            },
+            .None => std.sys.Random.bytes(n)?,
+        }
+    }
+}
+
+/// `Math.random()` in JavaScript and `random.random()` in Python: from 0 up to, but not including, 1.
+pub fn random_unit() -> f64 needs { std.sys.Random } fails { std.os.Errno } {
+    let bits: u64 = 0
+    for byte in std.sys.Random.bytes(7)? { bits = bits << 8 | byte.to_u64() }
+    (bits >> 3).to_f64() / 9_007_199_254_740_992.0
+}

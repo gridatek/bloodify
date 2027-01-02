@@ -25,6 +25,7 @@ For any input, the port of a program must print the same stdout and stderr and e
 4. **Write inputs** in `in.jsonl`, one case per line: `{"args":["--lower"],"stdin":"Hello World"}`. Cover every branch and error, plus empty input, line endings, Unicode, and bytes that are not UTF-8 (`"stdin":{"b64":"/w=="}`). Add a `"name"` that says what the case tests, because reports show it. A short script is easier than typing these.
 5. **Record**, in the folder where you will also run `check`:
    `bloodify record --inputs in.jsonl --out trace.jsonl -- <original command>`
+   If the original uses the time or random values, first follow [Programs that use the time or random values](https://github.com/gridatek/bloodify/blob/main/README.md#programs-that-use-the-time-or-random-values).
    Read the recorded outputs, and add inputs for anything still untested.
 6. **Start the port.** Get only the template, because the repository also holds finished ports and the held-out inputs of its examples:
 

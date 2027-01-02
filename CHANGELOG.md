@@ -9,6 +9,7 @@
 - `worth-it` times the original and says how much of that is startup.
 - `analyze` ranks the JavaScript, TypeScript and Python files of a project by what speaks against porting them. It is a rough guide from a text search.
 - `port` runs a coding agent of your choice and `check` in turns, until `check` passes or the agent gets stuck. The agent is not sandboxed.
+- Programs that use the time or random values: `templates/fixed` fixes both while recording a Node or Python program, and gives the port the same ones.
 
 ## 0.2.0
 

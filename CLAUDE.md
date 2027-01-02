@@ -16,7 +16,7 @@ It records what the original does, replays the same inputs against the port, and
 - **Main version: Blood**, in `blood/`. Checked on 0.0.30, no dependencies, no C code (`ffi`, `std.os.Libc`). Users build it from GitHub and need no Node.
 - **Reference: Node**, in `node/`. When the two differ, Blood is wrong unless `docs/blood-cli.md` lists the difference. A feature is done when both have it. It is also the npm package.
 - The Node version is TypeScript run directly by Node (22.18+), no runtime dependencies. Only `npm pack` builds it: `node/build.ts` strips the types into `dist/`, because Node does not run TypeScript in `node_modules`. Erasable syntax only: no enums, namespaces or parameter properties.
-- Tests: `blood test` in `blood/`, and `node --test '**/*.test.ts'`. Name `*.test.ts`, because a bare `node --test` also counts `test/bloodify.ts` as a passing test. `BLOODIFY_BIN=<program>` points `cli.test.ts`, `gate.test.ts`, `port.test.ts`, `slug.test.ts` and `function.test.ts` at another build of the CLI.
+- Tests: `blood test` in `blood/`, and `node --test '**/*.test.ts'`. Name `*.test.ts`, because a bare `node --test` also counts `test/bloodify.ts` as a passing test. `BLOODIFY_BIN=<program>` points `cli.test.ts`, `gate.test.ts`, `port.test.ts`, `slug.test.ts`, `function.test.ts` and `fixed.test.ts` at another build of the CLI.
 
 ## Layout
 
@@ -25,7 +25,7 @@ blood/           the main CLI, in Blood (docs/blood-cli.md): main args json file
 node/            the reference CLI, for Node: package.json, README.md for npm, build.ts
   src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts time.ts fuzz.ts gate.ts permissions.ts analyze.ts port.ts
   test/          its unit tests
-test/            tests that any version must pass: bin call-from-node cli function gate port slug template. bloodify.ts picks the program they run.
+test/            tests that any version must pass: bin call-from-node cli fixed function gate port slug template. bloodify.ts picks the program they run.
                  versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other.
                  typescript-app/ is for function.test.ts, and CI type-checks it
 examples/slug/   slug.mjs in.jsonl held.jsonl port/
@@ -37,6 +37,7 @@ examples/call-from-node/  an experiment: a Node program calls Blood through WebA
 templates/port/  starter port to copy, whose tests run on in-memory fakes
 templates/files/ the same for a program that reads files, with node_error.blood, the table of Node's error names
 templates/function/  for one function of a Node app (docs/porting-a-function.md): bloodify.mjs to copy into the app, and a starter port/
+templates/fixed/ a fixed clock and random values: fixed.mjs and fixed.py run the original with them, fixed.blood gives them to the port
 ```
 
 In both versions, `run` spawns one case and captures its result, and diffing lives in `replay`.
@@ -121,6 +122,9 @@ For a call that JSON cannot hold, it writes this line, and every command that re
 - A problem while recording must never change the app's own call, and must never leave a trace that could pass.
 - The trace's command runs the original from its own file. `load` exits 101 there, or `gate` would compare the port with itself.
 
+`templates/fixed` needs no command and no trace change: `BLOODIFY_FIXED` is saved with `--env`, and the trace's command starts `fixed.mjs` or `fixed.py`.
+Its three files must give the same bytes, so change them together. Without a usable `BLOODIFY_FIXED`, the two that run the original exit 101, which `record` rejects.
+
 ## Blood facts (checked on 0.0.30, Linux x86-64)
 
 `bloodify doctor` checks these against the installed toolchain. Change both together.
@@ -146,6 +150,7 @@ For a call that JSON cannot hold, it writes this line, and every command that re
 - `provide { std.sys.Host }` in `main` grants files, programs and the other `std.sys` host services without showing in `needs`.
   It does not grant `std.os.Libc`.
 - `caps` limits what `Host` can grant: `blood check` refuses a `main` that uses a service whose capability is missing.
+- A layer over a `shareable` service such as `Clock` or `Random` cannot need `Env`, so `main` reads the variable and passes its value to the layer. Not checked by `doctor`.
 - `std.os.Libc` needs `ffi` in `package.blood`, whatever `caps` says. Not checked by `doctor`: a dependency with
   `allow_ffi: true` lets `main` call C without `ffi`.
 
