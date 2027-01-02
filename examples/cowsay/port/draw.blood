@@ -1,0 +1,123 @@
+namespace cowsay
+
+pub struct Face { eyes: Vec<u16>, tongue: Vec<u16> }
+
+/// The balloon, ending with a line end. `wrap` is NaN or 0 to keep long lines. `.None` when the original gives up,
+/// because the lines never get to the end of the text.
+pub fn balloon(text: [u16], wrap: f64, think: bool) -> Option<Vec<u16>> {
+    let clean = replace(clean_lines(text), "\t", utf16("        "))
+    let .Some(lines) = split(clean, wrap) else { return .None }
+    let widest: u64 = 0
+    for line in lines { widest = std.num.max(widest, width(line)) }
+
+    let out = utf16(" ${std.text.repeat("_", widest + 2)}\n")
+    for i in 0..lines.len() {
+        let line = lines[i]
+        let (left, right) = if think { ("(", ")") }
+            else if lines.len() == 1 { ("<", ">") }
+            else if i == 0 { ("/", "\\") }
+            else if i == lines.len() - 1 { ("\\", "/") }
+            else { ("|", "|") }
+        out.append_copy(utf16("$left "))
+        out.append_copy(line)
+        out.append_copy(utf16("${std.text.repeat(" ", widest - width(line))} $right\n"))
+    }
+    out.append_copy(utf16(" ${std.text.repeat("-", widest + 2)}\n"))
+    .Some(out)
+}
+
+/// Cuts after `wrap` units, not between words. `wrap` can be a fraction, so the position is one too.
+fn split(text: [u16], wrap: f64) -> Option<Vec<Vec<u16>>> {
+    let lines: Vec<Vec<u16>> = []
+    if wrap == 0.0 || wrap.is_nan() {
+        let start: u64 = 0
+        while find(text, "\n", start) is .Some(end) {
+            lines.push(text[start..end].to_vec())
+            start = end + 1
+        }
+        lines.push(text[start..].to_vec())
+        return .Some(lines)
+    }
+    let length = text.len().to_f64()
+    let start = 0.0
+    while start < length {
+        if start + wrap <= start { return .None }
+        let from = start.to_u64()
+        let line_end = (find(text, "\n", from) ?? text.len()).to_f64()
+        let end = std.num.min(start + wrap, line_end)
+        lines.push(text[from..end.to_u64()].to_vec())
+        start = end
+        if start < length && text[start.to_u64()] == '\n' { start += 1.0 }
+    }
+    .Some(lines)
+}
+
+/// A drawing with the face put in, and whether its text could be found in the file.
+pub struct Cow { units: Vec<u16>, found: bool }
+
+/// `thoughts` is the line from the balloon to the cow.
+pub fn draw(file: [u16], face: Face, thoughts: str) -> Cow {
+    let found = true
+    let cow = file.to_vec()
+    if find(file, "$$the_cow", 0) is .Some(_) {
+        cow = clean_lines(file)
+        if drawing(cow) is .Some(text) { cow = text } else { found = false }
+    }
+    // The original doubles each `$` of the eyes before it takes the left and the right one.
+    let doubled = replace(face.eyes, "$$", utf16("$$$$"))
+    let left = single(doubled, 0)
+    let right = single(doubled, 1)
+    cow = replace(cow, "$$thoughts", utf16(thoughts))
+    cow = replace(cow, "$$eyes", face.eyes)
+    cow = replace(cow, "$$tongue", face.tongue)
+    cow = replace(cow, "$${eyes}", face.eyes)
+    cow = replace(cow, "$$eye", left, 1)
+    cow = replace(cow, "$$eye", right, 1)
+    cow = replace(cow, "$${tongue}", face.tongue)
+    Cow { units: cow, found }
+}
+
+fn single(units: [u16], at: u64) -> Vec<u16> {
+    if at < units.len() { units[at..at + 1].to_vec() } else { [] }
+}
+
+/// The text between `$the_cow = <<EOC;` and the last line `EOC`, without Perl's backslashes.
+fn drawing(file: [u16]) -> Option<Vec<u16>> {
+    let from: u64 = 0
+    while find(file, "$$the_cow", from) is .Some(at) {
+        from = at + 1
+        let .Some(start) = drawing_start(file, at + 8) else { continue }
+        let end = file.len()
+        while end > start + 1 {
+            end -= 1
+            if !matches_at(file, end, "\nEOC\n") { continue }
+            let text = replace(file[start..end], "\\\\", utf16("\\"))
+            return .Some(replace(replace(text, "\\@", utf16("@")), "\\$$", utf16("$$")))
+        }
+    }
+    .None
+}
+
+/// What follows ` = <<"EOC";` and its line end. The quotes and the `;` can be left out or repeated.
+fn drawing_start(file: [u16], from: u64) -> Option<u64> {
+    let at = skip_spaces(file, from)
+    if !matches_at(file, at, "=") { return .None }
+    at = skip_spaces(file, at + 1)
+    if !matches_at(file, at, "<<") { return .None }
+    at = skip(file, at + 2, '"')
+    if !matches_at(file, at, "EOC") { return .None }
+    at = skip(file, skip(file, at + 3, '"'), ';')
+    if matches_at(file, at, "\n") { .Some(at + 1) } else { .None }
+}
+
+fn skip_spaces(file: [u16], from: u64) -> u64 {
+    let at = from
+    while at < file.len() && is_space(file[at]) { at += 1 }
+    at
+}
+
+fn skip(file: [u16], from: u64, c: u16) -> u64 {
+    let at = from
+    while at < file.len() && file[at] == c { at += 1 }
+    at
+}

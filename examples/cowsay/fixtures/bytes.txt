@@ -1,0 +1,3 @@
+$the_cow = <<EOC;
+  $thoughts aÿbâ‚c ($eyes)
+EOC

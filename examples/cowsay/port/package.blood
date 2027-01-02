@@ -1,0 +1,7 @@
+Package {
+    name: "cowsay"
+    version: "0.1.0"
+    entry: "cowsay.main"
+    // `.Fs` needs `--allow Fs` in `check` and `gate`. The port only reads and lists files with it.
+    caps: [.Env, .Fs, .Stdio]
+}

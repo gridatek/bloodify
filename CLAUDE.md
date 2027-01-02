@@ -31,6 +31,8 @@ test/            tests that any version must pass: bin call-from-node cli fixed 
 examples/slug/   slug.mjs in.jsonl held.jsonl port/
 examples/envcheck/  compares .env with .env.example: envcheck.mjs README.md in.jsonl fixtures/ port/, without held-out inputs
 examples/semsort/   sorts version numbers, ported by an agent with the skill: semsort.mjs README.md in.jsonl port/, without held-out inputs
+examples/cowsay/  the npm cowsay 1.6.0, ported with the skill: README.md in.jsonl fixtures/ port/, without held-out inputs. Its drawings and code stay out of the
+                 repository, also as a trace: install it with npm
 examples/vary/   one function of a web server: server.mjs append.mjs README.md original/ (someone else's code, keep its LICENSE) port/, without held-out inputs
 skills/bloodify/ SKILL.md, which takes an agent through a port
 examples/call-from-node/  an experiment: a Node program calls Blood through WebAssembly. call.mjs port/ (docs/calling-blood-from-node.md)
