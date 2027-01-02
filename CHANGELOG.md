@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `replay --time` times the original against the port, without startup.
+- `worth-it` times the original and says how much of that is startup.
+
 ## 0.2.0
 
 Still an early preview, checked on Blood 0.0.30 only. Traces recorded with 0.1.0 still work.

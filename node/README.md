@@ -22,7 +22,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 bloodify doctor
 ```
 
-`record`, `replay` and `fuzz` work without them.
+`record`, `replay`, `worth-it` and `fuzz` work without them.
 
 ## Example
 
