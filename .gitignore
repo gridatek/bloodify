@@ -6,6 +6,7 @@ trace.jsonl
 /examples/slug/port/slug
 /examples/envcheck/port/envcheck
 /examples/semsort/port/semsort
+/examples/cowsay/port/cowsay
 /node/dist/
 /node/LICENSE
 /examples/vary/append.wasm

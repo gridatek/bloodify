@@ -15,7 +15,7 @@ jobs:
       matrix:
         node: [22, 24]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash # sets pipefail, which the test step needs
@@ -85,6 +85,17 @@ jobs:
           (cd port && blood lint)
           "$RUNNER_TEMP/bloodify" record --inputs in.jsonl --out trace.jsonl -- node semsort.mjs
           "$RUNNER_TEMP/bloodify" check trace.jsonl --port port
+      # cowsay's drawings are not in the repository, because some have another license.
+      - name: Check the cowsay port, with every drawing of the original
+        working-directory: examples/cowsay
+        env:
+          COWSAY_COWS: node_modules/cowsay/cows
+        run: |
+          npm install --no-save --prefix . cowsay@1.6.0
+          diff <(ls "$COWSAY_COWS" | sed 's/\.cow$//' | sort) <(sed -n 's/.*"args":\["-f","\([^"]*\)","Moo!"\].*/\1/p' in.jsonl | sort)
+          (cd port && blood lint)
+          "$RUNNER_TEMP/bloodify" record --inputs in.jsonl --out trace.jsonl --env COWSAY_COWS -- node node_modules/cowsay/cli.js
+          "$RUNNER_TEMP/bloodify" check trace.jsonl --port port --allow Fs
       # function.test.ts checks this port, and the file's behavior in an app.
       - name: Lint the vary port, and check that a recorded function keeps its TypeScript type
         run: |

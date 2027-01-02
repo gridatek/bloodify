@@ -63,6 +63,8 @@ None of these commands check network side effects. They compare the files that a
 
 [`examples/semsort`](examples/semsort) sorts version numbers. An agent ported it with the [skill](#let-an-agent-port-it).
 
+[`examples/cowsay`](examples/cowsay) is a port of someone else's program, the npm `cowsay` command, with all of its 190 drawings in the recorded inputs.
+
 ## Check while you port
 
 `check` runs every step of `gate` except the held-out one, so whoever writes the port can run it as often as needed:

@@ -1,0 +1,2 @@
+$the_cow = <<EOC;
+  $thoughts ($eyes)  the last line is missing

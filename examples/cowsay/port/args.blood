@@ -1,0 +1,252 @@
+namespace cowsay
+
+/// The value of an option, as yargs-parser 18 reads it.
+pub enum Value {
+    Text { units: Vec<u16> },
+    Number { value: f64 },
+    Bool { value: bool },
+    /// The option was given more than once. Holds what JavaScript prints for the array.
+    List { units: Vec<u16> },
+}
+
+/// Something that the original accepts and this port does not.
+pub struct Unsupported { what: str }
+
+/// What the arguments say. `options` keeps the order in which they first came.
+pub struct Args { options: Map<str, Value>, message: Vec<Value> }
+
+const FLAGS: str = "bdgpstwynhrl"
+
+fn is_bool(key: str) -> bool {
+    (key.len() == 1 && FLAGS.contains(key)) || key == "help" || key == "version" || key == "think"
+}
+
+/// What an option without a value gets.
+fn default_value(key: str) -> Value {
+    match key {
+        "e" => text_value("oo"),
+        "T" => text_value("  "),
+        "W" => .Number(40.0),
+        "f" => text_value("default"),
+        _ => .Bool(true),
+    }
+}
+
+fn text_value(text: str) -> Value { .Text(utf16(text)) }
+
+/// A value as JavaScript puts it into a text.
+pub fn show(value: Value) -> Vec<u16> {
+    match value {
+        .Text { units } | .List { units } => units.clone(),
+        .Number { value: number } => utf16(number_text(number)),
+        .Bool { value: on } => utf16("$on"),
+    }
+}
+
+pub fn parse(words: [str]) -> Args fails { Unsupported } {
+    let args = Args { options: Map.new(), message: [] }
+    let after_dashes: Vec<Value> = []
+    let all: Vec<Vec<u16>> = []
+    for word in words { all.push(utf16(word)) }
+    let i: u64 = 0
+    while i < all.len() {
+        let arg = all.view_of()[i].view_of()
+        let next: Option<Vec<u16>> = all.get_cloned(i + 1)
+        i += 1
+        if arg == utf16("--").view_of() {
+            for word in all.view_of()[i..] { after_dashes.push(.Text(word.clone())) }
+            break
+        }
+        // Whether the next word is this option's value, when it is not a flag.
+        let open = if next is .Some(word) { !starts_with_dash(word) || is_negative(word) } else { false }
+        if arg.len() > 2 && matches_at(arg, 0, "--") && !is_line_end(arg[2]) {
+            if long_equals(arg) is .Some(at) {
+                // `--=x=` has no name, and gives its value to the name `-`, which means nothing here.
+                if at > 2 { set(mut args, to_text(arg[2..at]), .Text(arg[at + 1..].to_vec()))? }
+            } else if matches_at(arg, 2, "no-") && arg.len() > 5 && !is_line_end(arg[5]) {
+                set(mut args, to_text(arg[5..first_line_end(arg, 5)]), .Bool(false))?
+            } else {
+                i += set_next(mut args, to_text(arg[2..first_line_end(arg, 2)]), next, open)?
+            }
+        } else if is_dotted(arg) {
+            if find(arg, "=", 4) is .Some(at) && first_line_end(arg, 3) >= at {
+                set(mut args, to_text(arg[1..find(arg, "=", 1) ?? at]), .Bool(true))?
+            } else {
+                let plain = if next is .Some(word) { !starts_with_dash(word) } else { false }
+                i += set_next(mut args, to_text(arg[1..first_line_end(arg, 1)]), next, plain)?
+            }
+        } else if arg.len() > 1 && arg[0] == '-' && arg[1] != '-' && !is_negative(arg) {
+            i += short_options(mut args, arg, next)?
+        } else {
+            args.message.push(coerce(arg))
+        }
+    }
+    if args.message.len() > 0 {
+        if args.message.view_of()[args.message.len() - 1] is .Text { units } && to_text(units) == "help" {
+            args.options.insert("help", .Bool(true))
+        }
+    }
+    for value in move after_dashes { args.message.push(move value) }
+    args
+}
+
+/// A group such as `-nW20`. Returns how many of the next words it used.
+fn short_options(mut args: Args, arg: [u16], next: Option<Vec<u16>>) -> u64 fails { Unsupported } {
+    let last = arg.len() - 1
+    for j in 1..last {
+        let key = to_text(arg[j..j + 1])
+        let rest = arg[j + 1..]
+        // The original does not look for `=` or a symbol in the last place.
+        let more = j + 1 < last
+        if more && rest[0] == '=' {
+            set(mut args, key, .Text(rest[1..].to_vec()))?
+            return 0
+        }
+        if rest.len() == 1 && rest[0] == '-' {
+            set(mut args, key, .Text(rest.to_vec()))?
+            continue
+        }
+        if (is_letter(arg[j]) && is_short_number(rest)) || (more && !is_word(rest[0]) && rest[0] != '_') {
+            set(mut args, key, .Text(rest.to_vec()))?
+            return 0
+        }
+        set(mut args, key, default_value(key))?
+    }
+    if arg[last] == '-' { return 0 }
+    // Unlike a long option, this takes `-` and `--` as its value.
+    let open = if next is .Some(word) { !is_option(word) || is_negative(word) } else { false }
+    set_next(mut args, to_text(arg[last..]), next, open)?
+}
+
+/// Sets an option that may take the next word as its value. Returns 1 if it did.
+fn set_next(mut args: Args, key: str, next: Option<Vec<u16>>, open: bool) -> u64 fails { Unsupported } {
+    if next is .Some(word) {
+        let text = to_text(word)
+        if (open && !is_bool(key)) || text == "true" || text == "false" {
+            set(mut args, key, .Text(word.clone()))?
+            return 1
+        }
+    }
+    set(mut args, key, default_value(key))?
+    0
+}
+
+fn set(mut args: Args, key: str, move value: Value) fails { Unsupported } {
+    check_name(key)?
+    if value is .Text { units } { value = coerce_option(key, units) }
+    if key == "_" {
+        args.message.push(move value)
+        return
+    }
+    if !is_bool(key) && args.options.get_view(key) is .Some(old) {
+        let both = show(old)
+        both.push(',')
+        both.append_copy(show(value))
+        value = .List(both)
+    }
+    if key == "h" { args.options.insert("help", value.clone()) }
+    args.options.insert(key.clone(), move value)
+}
+
+/// Refuses the other spellings that yargs has for an option, such as `-e.x` and `---e`.
+fn check_name(key: str) fails { Unsupported } {
+    if key == "get-yargs-completions" { fail Unsupported { what: "shell completion" } }
+    let first = key[..key.find(".") ?? key.len()].clone()
+    let name = first.trim_bytes({ c => c == '-' || c == '_' || c == ' ' })
+    let odd = first.len() < key.len() || (first.contains("-") && first != "-")
+    if !odd { return }
+    let lower = std.text.ascii_lower_str(name)
+    if name.is_empty() && first.len() > 0 || is_bool(lower) || lower == "text"
+        || (lower.len() == 1 && "etwf".contains(lower)) {
+        fail Unsupported { what: "the option name $key" }
+    }
+}
+
+fn coerce_option(key: str, units: [u16]) -> Value {
+    let quoted = units.len() > 1 && (units[0] == '"' || units[0] == '\'') && units[units.len() - 1] == units[0]
+    let value = if quoted { units[1..units.len() - 1] } else { units }
+    if is_bool(key) { return .Bool(to_text(value) == "true") }
+    if key == "W" { return .Number(parse_number(to_text(value)) ?? std.f64.NAN) }
+    coerce(value)
+}
+
+/// yargs turns a word that looks like a number into one, so `1.10` prints as `1.1`.
+fn coerce(units: [u16]) -> Value {
+    let text = to_text(units)
+    if looks_like_number(text) && parse_number(text) is .Some(n) && n.abs() <= 9007199254740991.0 {
+        return .Number(n)
+    }
+    .Text(units.to_vec())
+}
+
+fn looks_like_number(s: str) -> bool {
+    if s.len() > 2 && (s.starts_with("0x") || s.starts_with("0X")) { return true }
+    if s.len() > 1 && s.byte(0) == '0' { return false }
+    let at: u64 = if s.starts_with("-") { 1 } else { 0 }
+    let whole = digits_end(s, at)
+    let end = whole
+    if end < s.len() && s.byte(end) == '.' { end = digits_end(s, end + 1) }
+    // At least one digit, on either side of the point.
+    if end == at || (whole == at && end == at + 1) { return false }
+    if end < s.len() && s.byte(end) == 'e' {
+        end += 1
+        if end < s.len() && (s.byte(end) == '-' || s.byte(end) == '+') { end += 1 }
+        return end < s.len() && digits_end(s, end) == s.len()
+    }
+    end == s.len()
+}
+
+fn digits_end(s: str, from: u64) -> u64 {
+    let at = from
+    while at < s.len() && is_digit(s.byte(at)) { at += 1 }
+    at
+}
+
+/// `-5`, `-0.5` or `-.5`, which are words and not options.
+fn is_negative(units: [u16]) -> bool {
+    let s = to_text(units)
+    if !s.starts_with("-") { return false }
+    let whole = digits_end(s, 1)
+    if whole == s.len() { return whole > 1 }
+    s.byte(whole) == '.' && whole + 1 < s.len() && digits_end(s, whole + 1) == s.len()
+}
+
+/// A number right after an option's letter, as in `-W20`.
+fn is_short_number(units: [u16]) -> bool {
+    let s = to_text(units)
+    let at: u64 = if s.starts_with("-") { 1 } else { 0 }
+    let end = digits_end(s, at)
+    if end == at { return false }
+    if end < s.len() && s.byte(end) == '.' { end = digits_end(s, end + 1) }
+    if end == s.len() { return true }
+    if s.byte(end) != 'e' { return false }
+    end += 1
+    if end < s.len() && s.byte(end) == '-' { end += 1 }
+    end < s.len() && digits_end(s, end) == s.len()
+}
+
+fn is_letter(c: u16) -> bool { (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') }
+
+fn starts_with_dash(word: [u16]) -> bool { word.len() > 0 && word[0] == '-' }
+
+fn is_option(word: [u16]) -> bool {
+    word.len() > 1 && word[0] == '-' && (word[1] != '-' || (word.len() > 2 && word[2] != '-'))
+}
+
+/// `-a.b`: one letter, a point and a name.
+fn is_dotted(arg: [u16]) -> bool {
+    arg.len() > 3 && arg[0] == '-' && !is_line_end(arg[1]) && arg[2] == '.' && !is_line_end(arg[3]) && !is_negative(arg)
+}
+
+/// Where the name ends in `--name=value`. A name cannot hold a line end.
+fn long_equals(arg: [u16]) -> Option<u64> {
+    let .Some(at) = find(arg, "=", 3) else { return .None }
+    if first_line_end(arg, 2) < at { return .None }
+    .Some(if arg[2] == '=' { 2 } else { at })
+}
+
+fn first_line_end(arg: [u16], from: u64) -> u64 {
+    let at = from
+    while at < arg.len() && !is_line_end(arg[at]) { at += 1 }
+    at
+}

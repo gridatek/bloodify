@@ -1,0 +1,2 @@
+  $thoughts
+   $thoughts  @_$eyes   no Perl around this one, so \\ and \@ stay

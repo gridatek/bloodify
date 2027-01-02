@@ -1,0 +1,105 @@
+namespace cowsay
+
+/// In-memory stand-ins for what `run` needs. Each `provide { Fakes }` starts them empty.
+layer Fakes = { std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Capture }
+
+/// What a run did, named like `out` in a trace case.
+struct Out { exit: u8, stdout: str, stderr: str }
+
+/// A small drawing of our own, because cowsay's are not in this repository.
+const FISH: str = r#"$the_cow = <<"EOC";
+ $thoughts ><($eyes)\\ $tongue
+EOC
+"#
+
+/// Run the port with `FISH` as the default drawing. Call it once per `provide`, because the fakes keep their state.
+fn run_case(args: Vec<str>, stdin: str = "") -> Out
+    needs { std.sys.Env, std.sys.Env.TestControl, std.sys.Fs, std.sys.Stdio, std.sys.Stdio.CaptureControl }
+    fails { std.Malformed, std.sys.IoError } {
+    std.sys.Env.Test.set(FOLDER, "cows")
+    std.sys.Fs.create_dir("cows")?
+    std.sys.Fs.write("cows/default.cow", std.bytes.of_str(FISH))?
+    std.sys.Fs.write("cows/odd.cow", b"no Perl: $eye|$eye|$tongue|\n")?
+    std.sys.Fs.write("broken.txt", b"$the_cow = <<EOC;\r\n($eyes)\r\n")?
+    for arg in args { std.sys.Env.Test.push_arg(arg) }
+    std.sys.Stdio.Capture.feed_text(stdin)
+    let exit = run()?
+    Out { exit, stdout: std.sys.Stdio.Capture.stdout_text()?, stderr: std.sys.Stdio.Capture.stderr_text()? }
+}
+
+/// The line of the drawing, which is below the balloon.
+fn fish(out: Out) -> str {
+    let lines = out.stdout.lines()
+    lines[lines.len() - 1].clone()
+}
+
+test "says a text from the arguments" {
+    provide { Fakes } {
+        let out = run_case(["Hello", "1.10"])?
+        assert out.exit == 0
+        assert out.stdout == " ___________\n< Hello 1.1 >\n -----------\n \\ ><(oo)\\   \n"
+        assert out.stderr == ""
+    }
+}
+
+test "thinks a text from stdin" {
+    provide { Fakes } {
+        let out = run_case(["--think", "-d"], "one\r\nthree\n")?
+        assert out.stdout == " _______\n( one   )\n( three )\n -------\n o ><(xx)\\ U \n"
+    }
+}
+
+test "cuts long lines anywhere, and -n keeps them" {
+    provide { Fakes } {
+        assert run_case(["-W", "3", "abcdefgh"])?.stdout.starts_with(" _____\n/ abc \\\n| def |\n\\ gh  /\n -----\n")
+    }
+    provide { Fakes } { assert run_case(["-nW", "3", "abcdefgh"])?.stdout.contains("< abcdefgh >") }
+    // Half an emoji is not a character, so Node prints U+FFFD for it.
+    provide { Fakes } { assert run_case(["-W1", "🐮"])?.stdout.contains("/ \u{FFFD} \\\n\\ \u{FFFD} /") }
+}
+
+test "the face comes from the modes, or from -e and -T" {
+    provide { Fakes } { assert run_case(["-e", "$$x", "-T", "5", "moo"])?.stdout.contains("><($$x)\\ 5") }
+    provide { Fakes } { assert run_case(["-e", "ab", "-yg", "moo"])?.stdout.contains("><($$$$)") }
+    provide { Fakes } { assert run_case(["-f", "odd", "-e", "$$x", "moo"])?.stdout.contains("|$$|  |") }
+}
+
+test "a drawing that cannot be read as one is reported and printed" {
+    provide { Fakes } {
+        let out = run_case(["-f", "./broken.txt", "moo"])?
+        assert out.exit == 0
+        assert out.stdout.ends_with("$$the_cow = <<EOC;\n(oo)\n\n")
+        assert out.stderr == "Cannot parse cow file\n $$the_cow = <<EOC;\n($$eyes)\n\n"
+    }
+}
+
+test "lists the drawings" {
+    provide { Fakes } { assert run_case(["-l"])?.stdout == "default  odd\n" }
+}
+
+test "exits 1 where the original does, and 2 for what is not ported" {
+    for args in [["-f", "gone", "moo"], ["-e", "12", "moo"], ["-W", "-1", "moo"], ["-f", "odd", "-fodd"]] {
+        provide { Fakes } {
+            let out = run_case(args.to_vec(), "moo")?
+            assert out.exit == 1
+            assert out.stdout == ""
+        }
+    }
+    for args in [["--help", "moo"], ["moo", "help"], ["-r", "moo"], ["-e.x", "moo"], ["---e", "moo"]] {
+        provide { Fakes } {
+            let out = run_case(args.to_vec())?
+            assert out.exit == 2
+            assert out.stdout == ""
+            assert out.stderr.starts_with("cowsay: not in this port: ")
+        }
+    }
+    provide { Fakes } { assert run_case([])?.exit == 2 }
+}
+
+test "counts the columns of a text" {
+    let columns: Vec<(str, u64)> = [
+        ("abc", 3), ("世界", 4), ("e\u{301}", 1), ("🐮", 1), ("a\u{1}b", 2), ("\u{1B}[1;31mred\u{1B}[0m", 3),
+        ("\u{1B}]0;title\u{7}x", 1), ("\u{1B}[", 1), ("\u{1B}]a b\u{7}", 4),
+    ]
+    for (text, want) in columns { assert width(utf16(text)) == want }
+}
