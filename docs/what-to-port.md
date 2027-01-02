@@ -21,7 +21,8 @@ Bloodify compares what the original and the port print. So pick something whose 
 | You want a faster **function** | Don't. Each call costs about 0.13 ms more, and a port called this way [was never faster](calling-blood-from-node.md#cost-per-call) than JavaScript. |
 | You want a faster **program**, and its inputs are small | You mostly save startup: Node takes 20 to 40 ms, Blood 1 to 4 ms. That helps only if you start it very often. |
 | You want a faster **program**, and its inputs are large | Maybe. [`worth-it`](../README.md#compare-the-speed) says how much of the time is startup. Our three ports were [about 2 to 13 times faster](speed.md), but that does not predict yours. |
-| Its main job is to write files, change a database or call a service | `gate` cannot tell whether the port does that correctly. It compares only the output. `record` and `gate` also run the original again, so its effects happen again. |
+| Its main job is to write files | Possible. Record with [`--fixture`](../README.md#programs-that-write-files), and `gate` compares the files in that folder. It does not catch writes anywhere else. |
+| Its main job is to change a database or call a service | `gate` cannot tell whether the port does that correctly. It compares only what the program prints and the files in a fixture. `record` and `gate` also run the original again, so its effects happen again. |
 | The function returns a promise, or takes or returns dates, maps, class instances or `undefined` | `record` refuses those calls. See [the full list](porting-a-function.md#what-is-refused). Port a smaller function inside it that uses plain values. |
 | The function changes its arguments, needs `this` or throws your own error classes | Refused too. |
 | It must not break when Blood changes | Wait. Blood is pre-alpha, and a new version can break the port. |
