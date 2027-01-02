@@ -49,21 +49,9 @@ From porting [`examples/envcheck`](../examples/envcheck). Step 2 of section 3 ta
 
 ## 3. The full feature set
 
-Next, one step at a time, in this order. Each step is one or more PRs, reviewed before the next one starts.
-
-| Step | What you get | Rough time |
-|---|---|---|
-| 1 | Four commands, see below | 2 to 4 days |
-| 2 | Programs that depend on the time, on random values or on files | 2 to 3 days |
-| 3 | Single functions for Python | 1 to 2 days |
-| 4 | Web apps: record and replay over HTTP | 3 to 5 days |
-| 5 | Single functions in other languages, the most wanted first | About 1 day each |
-
-Command-line programs in any language can be ported today. Nobody has to wait for these steps to start.
+Done, and released in 0.3.0, except for reading files without writing them. Command-line programs in any language can be ported.
 
 ### Step 1: four commands
-
-Done, and released in 0.3.0.
 
 Section 2 covered these with docs and the skill, or dropped them. They are now real commands.
 
@@ -76,19 +64,29 @@ Section 2 covered these with docs and the skill, or dropped them. They are now r
 
 ### Step 2: time, random values and files
 
-Done, and released in 0.3.0, except for reading files without writing them.
-
 - Done: [a fixed clock and fixed random values](../README.md#programs-that-use-the-time-or-random-values) while recording Node and Python programs
 - Done: [compare the files](../README.md#programs-that-write-files) that the original and the port write, in a fresh copy of a folder
 - Not done: let a port read files without writing them, if Blood can. Not checked yet on 0.0.30
 - Done: [a starter port](../templates/files) for programs that read files
 - Done: names for cases, and only the failing ones in `replay`'s report
 
-### After that
+## 4. Make the main promise work from start to finish
 
-- Checking what a port sends over the network
-- macOS testing and Windows support
-- A desktop app, only if users ask
+Next, before any new feature:
+
+> I have a Rust program. I run one command, an agent ports it, and Bloodify tells me if I can trust it.
+
+- [ ] Run `port` with a real coding agent. Until now, only scripted ones have run in it
+- [ ] Port a real, known Rust tool
+- [ ] Fix what breaks on the way
+- [ ] Remove what is confusing or useless
+- [ ] Release 0.4.0
+
+## Not planned
+
+Until someone needs them: single functions in Python or other languages, recording web apps over HTTP, checking what a port sends over the network, and support for macOS and Windows.
+
+A desktop app is out of scope.
 
 ## What makes Bloodify different
 
