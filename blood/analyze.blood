@@ -1,0 +1,334 @@
+namespace bloodify
+
+/// What a file seems to do, and the words that show it. `import x` stands for any way to import the module `x`.
+struct Sign { what: str, js: Vec<str>, py: Vec<str> }
+
+/// What speaks against a port. `node/src/analyze.ts` has the same lists, so change them together.
+fn signs_against() -> Vec<Sign> {
+    [
+        Sign {
+            what: "network",
+            js: [
+                "import http", "import https", "import http2", "import net", "import tls", "import dgram", "import dns", "import express", "import fastify",
+                "import koa", "import hono", "import axios", "import got", "import node-fetch", "import undici", "import ws", "import socket.io",
+                "fetch(", "new WebSocket(", "new EventSource(", "new XMLHttpRequest(", ".listen(",
+            ],
+            py: [
+                "import socket", "import socketserver", "import http.client", "import http.server", "import urllib.request", "import urllib3", "import requests",
+                "import httpx", "import aiohttp", "import websockets", "import flask", "import django", "import fastapi", "import smtplib", "import ftplib",
+                "urllib.request.",
+            ],
+        },
+        Sign {
+            what: "database",
+            js: [
+                "import sqlite", "import sqlite3", "import better-sqlite3", "import pg", "import mysql", "import mysql2", "import mongodb", "import mongoose",
+                "import redis", "import ioredis", "import knex", "import sequelize", "import typeorm", "import @prisma/client", "import drizzle-orm",
+            ],
+            py: ["import sqlite3", "import psycopg", "import psycopg2", "import pymysql", "import sqlalchemy", "import redis", "import pymongo"],
+        },
+        Sign {
+            what: "other programs",
+            js: ["import child_process", "import cluster", "import worker_threads", "import execa"],
+            py: ["import subprocess", "import multiprocessing", "os.system(", "os.popen("],
+        },
+        Sign {
+            what: "web page",
+            js: [
+                "import react", "import react-dom", "import vue", "import svelte", "import @angular/core", "import jquery",
+                "window.", "document.getElementById(", "document.querySelector(", "document.createElement(", "localStorage.",
+            ],
+            py: ["import tkinter"],
+        },
+        Sign {
+            what: "time",
+            js: ["Date.now(", "new Date()", "performance.now(", "process.hrtime", "Temporal.Now", "setTimeout(", "setInterval("],
+            py: ["import time", "datetime.now(", "datetime.utcnow(", "datetime.today(", "date.today("],
+        },
+        Sign {
+            what: "random values",
+            js: ["Math.random(", "randomUUID(", "randomBytes(", "randomInt(", "getRandomValues(", "import uuid", "import nanoid"],
+            py: ["import random", "import secrets", "import uuid", "import numpy.random", "np.random.", "numpy.random.", "os.urandom("],
+        },
+        Sign {
+            what: "files",
+            js: [
+                "import fs/promises", "import fs-extra", "import glob", "import chokidar",
+                "readFile(", "readFileSync(", "writeFile(", "writeFileSync(", "appendFile(", "appendFileSync(", "createReadStream(", "createWriteStream(",
+                "openSync(", "readdir(", "readdirSync(", "existsSync(", "statSync(", "lstatSync(", "mkdir(", "mkdirSync(", "mkdtempSync(",
+                "unlink(", "unlinkSync(", "rmSync(", "renameSync(", "copyFile(", "copyFileSync(", "cpSync(",
+            ],
+            py: [
+                "import pathlib", "import shutil", "import tempfile", "import glob", "open(", "os.listdir(", "os.scandir(", "os.walk(", "os.remove(", "os.unlink(",
+                "os.rename(", "os.replace(", "os.mkdir(", "os.makedirs(", "os.path.exists(", "os.path.isfile(", "os.path.isdir(",
+            ],
+        },
+    ]
+}
+
+fn input_sign() -> Sign {
+    Sign {
+        what: "stdin or arguments",
+        js: ["process.stdin", "process.argv", "parseArgs(", "import commander", "import yargs", "import minimist"],
+        py: ["sys.stdin", "sys.argv", "input(", "import fileinput", "import argparse", "import click", "import typer"],
+    }
+}
+
+fn code_sign() -> Sign { Sign { what: "code to port", js: ["function", "=>", "class"], py: ["def", "lambda"] } }
+
+/// Fine in a program. But `record` refuses a function that returns a promise.
+fn async_sign() -> Sign {
+    Sign { what: "async code", js: ["async", "await", "new Promise(", "Promise."], py: ["async", "await"] }
+}
+
+/// Ways to read stdin that look like reading a file.
+const STDIN_JS: [str; 4] = ["readFileSync(0", "readFileSync(\"/dev/stdin\"", "readFileSync('/dev/stdin'", "readFileSync(process.stdin.fd"]
+const STDIN_PY: [str; 3] = ["open(0", "open(\"/dev/stdin\"", "open('/dev/stdin'"]
+
+const SCANNED: [str; 9] = [".py", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".mts", ".cts", ".tsx"]
+const SKIPPED_FOLDERS: [str; 14] = [
+    "node_modules", "bower_components", "vendor", "venv", "site-packages", "__pycache__", "dist", "build", "out", "target", "coverage",
+    "test", "tests", "__tests__",
+]
+
+/// What a file seems to do, and the line where it is first.
+pub struct Found { what: str, line: u64 }
+
+/// `input` is whether it reads stdin or arguments, and `code` whether it has functions or classes.
+pub struct Scan { lines: u64, input: bool, code: bool, is_async: bool, against: Vec<Found> }
+
+pub struct Ranked { path: str, scan: Scan }
+
+pub struct Analysis {
+    ranked: Vec<Ranked>,
+    /// Files with no function, no input and nothing against them, such as settings.
+    empty: u64,
+    /// Tests, minified files and type declarations.
+    skipped_files: u64,
+    /// Names, each one once.
+    skipped_folders: Vec<str>,
+    links: u64,
+    /// Files and folders whose name is not valid UTF-8.
+    bad_names: u64,
+    unreadable: Vec<str>,
+}
+
+pub fn scan(text: str, python: bool) -> Scan {
+    let lines = text.split("\n")
+    if lines[lines.len() - 1] == "" { let _ = lines.pop() ?? "" }
+    let out = Scan { lines: lines.len(), input: false, code: false, is_async: false, against: [] }
+    let signs = signs_against()
+    let input = input_sign()
+    let code = code_sign()
+    let async_code = async_sign()
+    let first_line = Vec.filled<u64>(signs.len(), 0)
+    for i in 0..lines.len() {
+        let line = trim_start(lines[i])
+        if if python { line.starts_with("#") } else { line.starts_with("//") || line.starts_with("/*") || line.starts_with("*") } { continue }
+        if python {
+            for read in STDIN_PY { line = line.replace(read, "sys.stdin") }
+        } else {
+            for read in STDIN_JS { line = line.replace(read, "process.stdin") }
+        }
+        let modules = if python { python_modules(line) } else { js_modules(line) }
+        if shows(line, modules, input, python) { out.input = true }
+        if shows(line, modules, code, python) { out.code = true }
+        if shows(line, modules, async_code, python) { out.is_async = true }
+        for s in 0..signs.len() {
+            if first_line[s] == 0 && shows(line, modules, signs[s], python) { first_line[s] = i + 1 }
+        }
+    }
+    for s in 0..signs.len() {
+        if first_line[s] != 0 { out.against.push(Found { what: signs[s].what.clone(), line: first_line[s] }) }
+    }
+    out
+}
+
+fn shows(line: str, modules: [str], sign: Sign, python: bool) -> bool {
+    for word in if python { sign.py.view_of() } else { sign.js.view_of() } {
+        if if word.starts_with("import ") { imports(modules, word[7..]) } else { has_word(line, word) } { return true }
+    }
+    false
+}
+
+fn trim_start(text: str) -> str {
+    let start: u64 = 0
+    while start < text.len() && (text.byte(start) == ' ' || text.byte(start) == '\t' || text.byte(start) == '\r') { start += 1 }
+    text[start..].clone()
+}
+
+fn is_name_part(c: u8) -> bool {
+    c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '$' || c >= 128
+}
+
+/// Whether `word` is in `line`, and not as a part of a longer name.
+fn has_word(line: str, word: str) -> bool {
+    let search: u64 = 0
+    while (try line.find_from(word, search)) is .Ok(at) {
+        let end = at + word.len()
+        let starts_inside = at > 0 && is_name_part(word.byte(0)) && is_name_part(line.byte(at - 1))
+        let ends_inside = end < line.len() && is_name_part(word.byte(word.len() - 1)) && is_name_part(line.byte(end))
+        if !starts_inside && !ends_inside { return true }
+        // Every word starts with an ASCII character, so this does not cut one in half.
+        search = at + 1
+    }
+    false
+}
+
+/// Whether `name` or a part of it, such as `name/part` or `name.part`, is imported.
+fn imports(modules: [str], name: str) -> bool {
+    for m in modules {
+        if m == name || m.starts_with("$name/") || m.starts_with("$name.") { return true }
+    }
+    false
+}
+
+fn js_modules(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for before in ["from ", "import ", "import(", "require("] {
+        for quote in ["\"", "'"] {
+            let parts = line.split("$before$quote")
+            for p in 1..parts.len() {
+                let name = parts[p].clone().split(quote)[0].clone()
+                out.push(if name.starts_with("node:") { name[5..].clone() } else { name })
+            }
+        }
+    }
+    out
+}
+
+fn python_modules(line: str) -> Vec<str> {
+    if line.starts_with("from ") { return [first_word(line[5..])] }
+    let out: Vec<str> = []
+    if line.starts_with("import ") {
+        for part in line[7..].clone().split(",") { out.push(first_word(part)) }
+    }
+    out
+}
+
+fn first_word(given: str) -> str {
+    let text = trim_start(given)
+    let end: u64 = 0
+    while end < text.len() {
+        let c = text.byte(end)
+        if c == ' ' || c == '\t' || c == '\r' || c == ';' || c == '#' { break }
+        end += 1
+    }
+    text[..end].clone()
+}
+
+/// Scans every JavaScript, TypeScript and Python file in `dir`, and ranks them.
+pub fn analyze(dir: str) -> Analysis needs { std.sys.Fs } fails { UsageError } {
+    let out = Analysis { ranked: [], empty: 0, skipped_files: 0, skipped_folders: [], links: 0, bad_names: 0, unreadable: [] }
+    let folders: Vec<str> = [""]
+    while (try folders.pop()) is .Ok(folder) {
+        let listing = try { list_folder(dir, folder)? } catch {
+            UsageError { message } => {
+                if folder == "" { fail UsageError { message } }
+                out.unreadable.push(message)
+                continue
+            },
+        }
+        out.bad_names += listing.invalid.len()
+        for entry in listing.entries {
+            let name = entry.name.clone()
+            let path = if folder == "" { name.clone() } else { "$folder/$name" }
+            if entry.kind == .Dir {
+                if !name.starts_with(".") && !has(SKIPPED_FOLDERS, name) {
+                    folders.push(path)
+                } else if !out.skipped_folders.contains(name) {
+                    out.skipped_folders.push(name)
+                }
+                continue
+            }
+            if entry.kind == .Symlink { out.links += 1 }
+            if entry.kind != .File || !is_scanned(name) { continue }
+            if is_skipped(name) {
+                out.skipped_files += 1
+                continue
+            }
+            let text = try { read_file(join_path(dir, path))? } catch {
+                UsageError { message } => {
+                    out.unreadable.push(message)
+                    continue
+                },
+            }
+            let found = scan(text, name.ends_with(".py"))
+            if found.code || found.input || !found.against.is_empty() {
+                out.ranked.push(Ranked { path, scan: found })
+            } else {
+                out.empty += 1
+            }
+        }
+    }
+    out.ranked.sort_by_key { r => (group(r.scan), r.scan.against.len(), (!r.scan.input, r.scan.is_async), r.path.clone()) }
+    out.skipped_folders.sort()
+    out.unreadable.sort()
+    out
+}
+
+/// What is in `folder` in `dir`, or in `dir` itself when `folder` is "".
+fn list_folder(dir: str, folder: str) -> std.os.DirListing needs { std.sys.Fs } fails { UsageError } {
+    let path = if folder == "" { dir.clone() } else { join_path(dir, folder) }
+    try { std.sys.Fs.list_lossless(path)? } catch {
+        std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, scandir '$path'" },
+    }
+}
+
+fn is_scanned(name: str) -> bool {
+    for end in SCANNED {
+        if name.ends_with(end) { return true }
+    }
+    false
+}
+
+fn is_skipped(name: str) -> bool {
+    for part in [".test.", ".spec.", ".min.", ".d."] {
+        if name.contains(part) { return true }
+    }
+    name.ends_with(".py") && (name.starts_with("test_") || name.ends_with("_test.py") || name == "conftest.py")
+}
+
+const GROUPS: [str; 3] = [
+    "nothing found that speaks against a port:",
+    "seems to use files, which a port may do only with --allow Fs:",
+    "seems to do something that a port may not do, or that changes from run to run:",
+]
+
+fn group(scan: Scan) -> u64 {
+    for found in scan.against {
+        if found.what != "files" { return 2 }
+    }
+    if scan.against.is_empty() { 0 } else { 1 }
+}
+
+pub fn format_analysis(analysis: Analysis) -> str {
+    let out: Vec<str> = [
+        "A rough guide, from a text search in each file alone. It misses things, such as what an imported file does,",
+        "and can be wrong. Read a file before you port it.",
+    ]
+    for g in 0..GROUPS.len() {
+        let started = false
+        for i in 0..analysis.ranked.len() {
+            let r = analysis.ranked.view_of()[i]
+            if group(r.scan) != g { continue }
+            if !started {
+                out.push("\n${GROUPS[g]}")
+                started = true
+            }
+            let line = "${i + 1}. ${r.path}: ${r.scan.lines} lines"
+            if r.scan.input { line.push(", reads stdin or arguments") }
+            if r.scan.is_async { line.push(", async code") }
+            for found in r.scan.against { line.push(", ${found.what} (line ${found.line})") }
+            out.push(line)
+        }
+    }
+    out.push("\n${analysis.ranked.len()} JavaScript, TypeScript and Python files ranked")
+    if analysis.empty > 0 { out.push("left out: ${analysis.empty} files without functions or input") }
+    if analysis.skipped_files > 0 { out.push("not read: ${analysis.skipped_files} tests, minified files or type declarations") }
+    if !analysis.skipped_folders.is_empty() { out.push("not read: folders named ${std.text.join(analysis.skipped_folders, ", ")}") }
+    if analysis.links > 0 { out.push("not read: ${analysis.links} links") }
+    if analysis.bad_names > 0 { out.push("not read: ${analysis.bad_names} names that are not valid UTF-8") }
+    for why in analysis.unreadable { out.push("could not read: $why") }
+    std.text.join(out, "\n")
+}

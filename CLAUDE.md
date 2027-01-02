@@ -21,9 +21,9 @@ It records what the original does, replays the same inputs against the port, and
 ## Layout
 
 ```
-blood/           the main CLI, in Blood (docs/blood-cli.md): main args json files temp trace run record replay time fuzz doctor permissions gate, and *_tests.blood
+blood/           the main CLI, in Blood (docs/blood-cli.md): main args json files temp trace run record replay time fuzz doctor permissions gate analyze, and *_tests.blood
 node/            the reference CLI, for Node: package.json, README.md for npm, build.ts
-  src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts time.ts fuzz.ts gate.ts permissions.ts
+  src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts time.ts fuzz.ts gate.ts permissions.ts analyze.ts
   test/          its unit tests
 test/            tests that any version must pass: bin call-from-node cli function gate slug template. bloodify.ts picks the program they run.
                  versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other.
@@ -45,6 +45,7 @@ In both versions, `run` spawns one case and captures its result, and diffing liv
 
 ```
 bloodify doctor
+bloodify analyze DIR
 bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
 bloodify replay trace.jsonl [--ignore stderr] [--json | --time] -- <port cmd>
 bloodify worth-it trace.jsonl
@@ -55,6 +56,8 @@ bloodify gate   trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore s
 
 Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 usage error, broken toolchain or unusable original.
 
+- `analyze` ranks JS, TS and Python files with a text search, no parser, and runs nothing. It calls itself a rough guide and says what it did not read.
+  The word lists are in both versions, so change them together.
 - `record` runs every case twice and rejects unstable output and exit 101. It saves only the env vars named by `--env`.
 - `replay` compares exit code, stdout and stderr exactly, and lists only the cases that fail (`--json` lists all). When a case fails, its text report ends with a hint that files the program reads
   may have changed. `--json`, `check` and `gate` do not print it.

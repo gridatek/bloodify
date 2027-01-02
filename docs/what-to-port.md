@@ -30,7 +30,7 @@ What is left is the main reason to port: Blood checks what the code may access, 
 
 ## Choose
 
-1. List the parts that fit the first section.
+1. List the parts that fit the first section. For JavaScript, TypeScript and Python, `bloodify analyze DIR` gives a rough first list.
 2. Drop those in the table, unless you accept what it says.
 3. Of the rest, start with the one whose inputs you can cover best, because `gate` only knows the inputs you give it.
 

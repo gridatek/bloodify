@@ -2,6 +2,7 @@
 import { randomInt } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { analyze, formatAnalysis } from "./analyze.ts";
 import { doctor, formatChecks } from "./doctor.ts";
 import { formatFuzzed, formatInputs, fuzz } from "./fuzz.ts";
 import { gate, refuseChangedOriginal } from "./gate.ts";
@@ -14,6 +15,7 @@ import type { Trace } from "./trace.ts";
 
 const USAGE = `usage:
   bloodify doctor
+  bloodify analyze DIR
   bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
   bloodify replay trace.jsonl [--ignore stderr] [--json | --time] -- <port cmd>
   bloodify worth-it trace.jsonl
@@ -30,6 +32,8 @@ function main([verb, ...rest]: string[]): number {
   switch (verb) {
     case "doctor":
       return runDoctor(rest);
+    case "analyze":
+      return runAnalyze(rest);
     case "record":
       return runRecord(rest);
     case "replay":
@@ -55,6 +59,13 @@ function runDoctor(argv: string[]): number {
   const checks = doctor();
   console.log(formatChecks(checks));
   return checks.every((c) => c.status === "ok") ? 0 : 2;
+}
+
+function runAnalyze(argv: string[]): number {
+  const [dir, ...extra] = parseArgs({ args: argv, allowPositionals: true, options: {} }).positionals;
+  if (dir === undefined || extra.length > 0) throw new UsageError("analyze needs exactly one folder");
+  console.log(formatAnalysis(analyze(dir)));
+  return 0;
 }
 
 function runRecord(argv: string[]): number {

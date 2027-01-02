@@ -7,6 +7,7 @@
 - A starter port for programs that read files, `templates/files`, with a table of Node's error names.
 - `replay --time` times the original against the port, without startup.
 - `worth-it` times the original and says how much of that is startup.
+- `analyze` ranks the JavaScript, TypeScript and Python files of a project by what speaks against porting them. It is a rough guide from a text search.
 
 ## 0.2.0
 

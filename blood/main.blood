@@ -2,6 +2,7 @@ namespace bloodify
 
 const USAGE: str = r#"usage:
   bloodify doctor
+  bloodify analyze DIR
   bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
   bloodify replay trace.jsonl [--ignore stderr] [--json | --time] -- <port cmd>
   bloodify worth-it trace.jsonl
@@ -46,6 +47,7 @@ fn bloodify(args: [str]) -> u8
             for check in checks { if check.status != .Ok { code = 2 } }
             code
         },
+        "analyze" => run_analyze(rest)?,
         "check" | "gate" => run_judge(args[0], rest)?,
         "-h" | "--help" => {
             print(USAGE)
@@ -53,6 +55,13 @@ fn bloodify(args: [str]) -> u8
         },
         verb => fail UsageError { message: "unknown command \"$verb\"\n$USAGE" },
     }
+}
+
+fn run_analyze(argv: [str]) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { UsageError } {
+    let folders = parse_args(argv, [], true)?.positionals
+    if folders.len() != 1 { fail UsageError { message: "analyze needs exactly one folder" } }
+    print(format_analysis(analyze(folders[0])?))
+    0
 }
 
 fn run_record(argv: [str]) -> u8

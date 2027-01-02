@@ -1,0 +1,63 @@
+namespace bloodify
+
+fn against(text: str, python: bool) -> str {
+    let out: Vec<str> = []
+    for found in scan(text, python).against { out.push("${found.what} ${found.line}") }
+    std.text.join(out, ", ")
+}
+
+// node/test/analyze.test.ts has the same cases.
+test "names each problem once, with its first line" {
+    let text = "import http from \"node:http\";\n\nexport function f() { return Date.now() + Math.random(); }\nfetch(x)\nDate.now()\n"
+    let found = scan(text, false)
+    assert found.lines == 5
+    assert !found.input && found.code && !found.is_async
+    assert against(text, false) == "network 1, time 3, random values 3"
+    let python = "import os, subprocess as sp\nfrom urllib.request import urlopen\nwith open(name) as f: pass"
+    assert against(python, true) == "network 2, other programs 1, files 3"
+}
+
+test "does not take a part of a name, a comment or a similar module for a problem" {
+    for text in [
+        "prefetch(x)", "$$fetch(x)", "éfetch(x)", "  // fetch(x)", "/* fetch(x)", " * fetch(x)", "from \"https-proxy\"", "log(\"http\")", "new Date(x)",
+    ] {
+        assert against(text, false) == ""
+    }
+    for text in ["reopen(x)", "# open(x)", "import timeit", "from .time import x", "from datetime import date"] { assert against(text, true) == "" }
+    assert against("prefetch(x); fetch(x)", false) == "network 1"
+}
+
+test "reading stdin is input, not a file" {
+    for text in ["fs.readFileSync(0, 'utf8')", "readFileSync(\"/dev/stdin\")", "process.argv[2]"] {
+        assert scan(text, false).input
+        assert against(text, false) == ""
+    }
+    assert scan("open(0).read()", true).input
+    assert against("open(0).read()", true) == ""
+    assert !scan("readFileSync(file)", false).input
+    assert against("readFileSync(file)", false) == "files 1"
+}
+
+test "tells code and async code from settings" {
+    assert !scan("export default { classes: 1 }", false).code
+    let arrow = scan("const f = async (x) => x", false)
+    assert arrow.code && arrow.is_async
+    let python = scan("async def f(): pass", true)
+    assert python.code && python.is_async
+    assert !scan("", true).code
+}
+
+test "ranks the files of a folder in memory" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("app/lib")?
+        std.sys.Fs.make_dir_all("app/node_modules")?
+        std.sys.write_text("app/a.js", "fetch(x)")?
+        std.sys.write_text("app/lib/b.py", "def f(): pass")?
+        std.sys.write_text("app/node_modules/c.js", "() => 1")?
+        let found = analyze("app")?
+        assert found.ranked.len() == 2
+        assert found.ranked[0].path == "lib/b.py"
+        assert found.ranked[1].path == "a.js"
+        assert std.text.join(found.skipped_folders, ",") == "node_modules"
+    }
+}

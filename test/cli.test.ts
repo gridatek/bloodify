@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -212,12 +212,60 @@ test("every command that reads a trace lists the calls that were refused while r
   }
 });
 
+test("analyze ranks the files of a project, and says what it did not read", () => {
+  for (const [path, text] of [
+    ["slug.mjs", "const f = (x) => x;\nf(readFileSync(0));\n"],
+    ["lib/wait.ts", "export async function wait() {}\n"],
+    ["lib/pure.py", "def pure(x):\n    return x\n"],
+    ["lib/read.js", "// Reads a file\nexport function read(f) { return readFileSync(f); }\n"],
+    ["server.js", 'import { createServer } from "http";\nconst now = () => Date.now();\n'],
+    ["pick.py", "import random\n"],
+    ["settings.js", "export default { a: 1 };\n"],
+    ["slug.test.mjs", "fetch(x)\n"],
+    ["test_slug.py", "open(x)\n"],
+    ["node_modules/x/index.js", "fetch(x)\n"],
+    ["README.md", "fetch(x)\n"],
+  ] as const) {
+    mkdirSync(join(cwd, "app", path, ".."), { recursive: true });
+    writeFileSync(join(cwd, "app", path), text);
+  }
+  symlinkSync("slug.mjs", join(cwd, "app/link.mjs"));
+  assert.deepEqual(bloodify(["analyze", "app"]), {
+    exit: 0,
+    stdout: `A rough guide, from a text search in each file alone. It misses things, such as what an imported file does,
+and can be wrong. Read a file before you port it.
+
+nothing found that speaks against a port:
+1. slug.mjs: 2 lines, reads stdin or arguments
+2. lib/pure.py: 2 lines
+3. lib/wait.ts: 1 lines, async code
+
+seems to use files, which a port may do only with --allow Fs:
+4. lib/read.js: 2 lines, files (line 2)
+
+seems to do something that a port may not do, or that changes from run to run:
+5. pick.py: 1 lines, random values (line 1)
+6. server.js: 2 lines, network (line 1), time (line 2)
+
+6 JavaScript, TypeScript and Python files ranked
+left out: 1 files without functions or input
+not read: 2 tests, minified files or type declarations
+not read: folders named node_modules
+not read: 1 links
+`,
+    stderr: "",
+  });
+});
+
 test("usage and toolchain errors exit 2 with a message and no stack", () => {
   recordTo("ok.jsonl", "--", "echo");
   for (const [args, message] of [
     [[], /^bloodify: usage:/],
     [["nope"], /unknown command "nope"/],
     [["doctor", "--fast"], /--fast/],
+    [["analyze"], /exactly one folder/],
+    [["analyze", "none"], /ENOENT/],
+    [["analyze", "in.jsonl"], /ENOTDIR/],
     [["record", "--inputs", "in.jsonl", "--out", "x"], /missing -- <cmd>/],
     [["record", "--inputs", "in.jsonl", "--out", "x", "--"], /missing -- <cmd>/],
     [["record", "--inputs", "in.jsonl", "--", "echo"], /needs --inputs and --out/],

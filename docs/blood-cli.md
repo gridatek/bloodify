@@ -127,6 +127,13 @@ Added after the move, in both versions at once. Both unit tests hold the same ti
 - **The times are close.** On 3 MB of text, slug's port came out 13 to 16 times faster with the Blood version and 15 to 18 times with the Node version, on the same machine within a minute.
 - **Ctrl-C waits while a large stdin is being passed on**, at most until the program has read it or runs out of time. Blood's `write_all` does not watch for signals.
 
+## Checked for `analyze`
+
+Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once.
+
+- **The same report** for this repository, npm's own code and about 1,500 Python files.
+- **One difference:** a file whose name really contains `�` is ranked by Blood. Node cannot tell it from a name that is not valid UTF-8, so it counts it as not read.
+
 ## Done when
 
 - The shared tests pass against the Blood version in CI, with nothing skipped.
