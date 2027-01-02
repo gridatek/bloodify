@@ -100,6 +100,45 @@ describe("the two versions", { skip: noBlood }, () => {
     }
   });
 
+  test("compare the files in a fixture alike", () => {
+    mkdirSync(join(cwd, "fixture/sub"), { recursive: true });
+    for (const name of ["a.txt", "sub/b", "é 😀", "\uff5e"]) writeFileSync(join(cwd, "fixture", name), "one\n");
+    writeFileSync(join(cwd, "fixture/run.sh"), "#!/bin/sh\necho ran\n");
+    chmodSync(join(cwd, "fixture/run.sh"), 0o755);
+    mkdirSync(join(cwd, "linked"));
+    symlinkSync("../fixture", join(cwd, "linked/out"));
+    writeFileSync(join(cwd, "write.mjs"), `import fs from "node:fs";
+      fs.unlinkSync("sub/b"); fs.rmdirSync("sub"); fs.writeFileSync("sub", ""); fs.appendFileSync("a.txt", "two");
+      for (const name of ["\u{1f600}", "\uff5e", "line\\nbreak"]) fs.writeFileSync(name, Buffer.from([255]));
+      fs.mkdirSync("new/er", { recursive: true }); fs.symlinkSync("nowhere", "link"); console.log(process.argv[1]);`);
+    write("writes.jsonl", { args: [], stdin: "" });
+    const record = (out: string, fixture: string, ...cmd: string[]) => ["record", "--inputs", "writes.jsonl", "--out", out, "--fixture", fixture, "--", ...cmd];
+    for (const [i, version] of [NODE, BLOOD].entries()) {
+      assert.equal(bloodify(version, record(`writes-${i}`, "fixture", process.execPath, "./write.mjs")).exit, 0);
+    }
+    assert.equal(bytes("writes-1"), bytes("writes-0"));
+    for (const [exit, ...cmd] of [
+      [0, process.execPath, "write.mjs"], [1, "sh", "-c", "echo > link; mkdir line; echo > a.txt"], [1, "./run.sh"], [1, "true"],
+      [2, "run.sh"], [2, "./nope"], [2, "./linked"], [2, "./write.mjs"],
+    ] as [number, ...string[]][]) {
+      assert.equal(same(["replay", "writes-0", "--", ...cmd]).exit, exit, cmd.join(" "));
+      same(["replay", "writes-0", "--json", "--", ...cmd]);
+    }
+    for (const fixture of ["nope", "writes.jsonl", "", "linked", "fixture/"]) same(record("never", fixture, "true"));
+    for (const script of ["echo $$ > pid", "echo hi > $(printf '\\377')", "ln -s $(printf '\\377') link", "mkfifo pipe", "pwd"]) same(record("never", "fixture", "sh", "-c", script));
+    same(["fuzz", "writes-0", "--seed", "3", "--runs", "3", "--", "./run.sh"]);
+    for (const [from, to] of [
+      ['"fixture":"fixture"', '"fixture":1'], ['"fixture":"fixture"', '"fixture":"gone"'], [',"fixture":"fixture"', ""], ['"kind":"gone"', '"kind":"file"'],
+      ['"kind":"gone"', '"kind":"zip"'], ['"kind":"gone"', '"kind":"gone","data":""'], ['"path":"a.txt"', '"path":1'], ['"path":"a.txt"', '"path":"\\ud800"'],
+      ['"files":[', '"files":[1,'],
+    ] as const) {
+      const text = readFileSync(join(cwd, "writes-0"), "utf8");
+      assert.ok(text.includes(from), from);
+      writeFileSync(join(cwd, "writes-bad"), text.replace(from, () => to));
+      assert.notEqual(same(["replay", "writes-bad", "--", "true"]).exit, 0);
+    }
+  });
+
   test("give the same message for a bad command line", () => {
     write("one.jsonl", { args: [], stdin: "" });
     const record = (...rest: string[]) => ["record", "--inputs", "one.jsonl", "--out", "x", ...rest];

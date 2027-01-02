@@ -21,9 +21,9 @@ It records what the original does, replays the same inputs against the port, and
 ## Layout
 
 ```
-blood/           the main CLI, in Blood (docs/blood-cli.md): main args json files temp trace run record replay time fuzz doctor permissions gate analyze port, and *_tests.blood
+blood/           the main CLI, in Blood (docs/blood-cli.md): main args json files fixture temp trace run record replay time fuzz doctor permissions gate analyze port, and *_tests.blood
 node/            the reference CLI, for Node: package.json, README.md for npm, build.ts
-  src/           cli.ts doctor.ts trace.ts run.ts record.ts replay.ts time.ts fuzz.ts gate.ts permissions.ts analyze.ts port.ts
+  src/           cli.ts doctor.ts trace.ts run.ts fixture.ts record.ts replay.ts time.ts fuzz.ts gate.ts permissions.ts analyze.ts port.ts
   test/          its unit tests
 test/            tests that any version must pass: bin call-from-node cli fixed function gate port slug template. bloodify.ts picks the program they run.
                  versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other.
@@ -40,14 +40,14 @@ templates/function/  for one function of a Node app (docs/porting-a-function.md)
 templates/fixed/ a fixed clock and random values: fixed.mjs and fixed.py run the original with them, fixed.blood gives them to the port
 ```
 
-In both versions, `run` spawns one case and captures its result, and diffing lives in `replay`.
+In both versions, `run` spawns one case and captures its result, `fixture` gives it a fresh copy of the fixture when the trace has one, and diffing lives in `replay`.
 
 ## CLI
 
 ```
 bloodify doctor
 bloodify analyze DIR
-bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
+bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] [--fixture DIR] -- <original cmd>
 bloodify replay trace.jsonl [--ignore stderr] [--json | --time] -- <port cmd>
 bloodify worth-it trace.jsonl
 bloodify fuzz   trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
@@ -61,6 +61,11 @@ Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 
 - `analyze` ranks JS, TS and Python files with a text search, no parser, and runs nothing. It calls itself a rough guide and says what it did not read.
   The word lists are in both versions, so change them together.
 - `record` runs every case twice and rejects unstable output and exit 101. It saves only the env vars named by `--env`.
+- With `--fixture DIR`, every run of every command starts in its own fresh copy of `DIR`, and the files that it changes there are compared,
+  but not their permissions or times. Links in `DIR` are refused, because a write through one could change a real file.
+  Words of the command that name a file where Bloodify runs, and not in `DIR`, are made absolute for the run. The trace keeps them as given.
+- Writes outside the copy are not caught, and `record`, `check`, `gate` and `port` must say so.
+- `replay --time` and `worth-it` also use fresh copies, and making one does not count in the time.
 - `replay` compares exit code, stdout and stderr exactly, and lists only the cases that fail (`--json` lists all). When a case fails, its text report ends with a hint that files the program reads
   may have changed. `--json`, `check` and `gate` do not print it.
 - `replay --time` times both programs after a passing replay and never changes the exit code. `worth-it` times the original only, and predicts no speedup.
@@ -74,10 +79,10 @@ Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 
 - `check` is `gate` without the held-out inputs, in the same code. It ends with `check passed`, never `gate passed`, and says that only `gate` tries held-out inputs.
 - Before it runs the port on any case, `gate` checks that the original still reproduces the trace. So does `fuzz`. A wrong folder or a changed original exits 2.
 - For held-out inputs, the original runs under `record`'s rules, and the port is compared with it.
-- `gate` refuses a held-out file inside the `--port` folder (links resolved) and held-out cases that the trace already has.
+- `gate` refuses a held-out file inside the `--port` folder or the fixture (links resolved) and held-out cases that the trace already has.
 - `gate` gives the numbers of the held-out cases that differ, never their names or values. When a Blood step fails, it runs `doctor` to tell a broken toolchain from a broken port.
 - With `--ignore stderr`, `gate` lists the cases where the original exits 1, since a crashing port can pass them.
-- `gate` output must say that file and network side effects are not checked.
+- `gate` output must say that file and network side effects are not checked, or with a fixture, network side effects and writes outside the copy.
 - `port` loops a coding agent on `check`: each round sends the task and the last failure on stdin. It exits 0 when `check` passes, and 1 after `--rounds` (5)
   or when a failure comes back. It never runs `gate` and has no held-out option, because the agent would learn the held-out cases.
 - When the port folder already has a package, `port` runs `check` first. A pass ends it without starting the agent, and a failure goes into round 1 and counts as seen.
@@ -108,6 +113,14 @@ Trace file, a header and then one case per line:
 {"type":"header","v":1,"kind":"cli","cmd":["node","slug.mjs"],"env":{"TZ":"UTC"},"timeout_ms":10000}
 {"type":"case","id":"c1","args":["--lower"],"stdin":"Hello World","out":{"exit":0,"stdout":"hello-world\n","stderr":""}}
 ```
+
+With `--fixture`, the header also has `"fixture":"DIR"`, and each `out` has `files`, sorted by path and empty when nothing changed:
+
+```jsonl
+"files":[{"path":"a.txt","kind":"file","data":"new text\n"},{"path":"old.txt","kind":"gone"}]
+```
+
+`kind` is `file`, `folder`, `link`, `other` or `gone`. Only `file` and `link` have `data`: the contents, or where the link leads.
 
 Streams that are not valid UTF-8 are stored as `{"b64":"..."}`.
 

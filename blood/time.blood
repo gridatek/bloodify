@@ -11,14 +11,14 @@ const CLEAR: f64 = 1.1
 
 /// Time the original, and the port when there is one, on every case. Returns the times of each, in that order.
 pub fn measure(trace: Trace, port: Option<Vec<str>>, ignore_stderr: bool) -> Vec<Vec<Times>>
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted, UsageError } {
     // Also the original's warm-up. The port's is the replay.
     refuse_changed_original(trace, ignore_stderr)?
-    let cmds: Vec<Vec<str>> = [trace.header.cmd.clone()]
-    if port is .Some(cmd) { cmds.push(cmd.clone()) }
+    let runners: Vec<Runner> = [runner(trace.header.cmd, trace.header)?]
+    if port is .Some(cmd) { runners.push(runner(cmd, trace.header)?) }
     let times: Vec<Vec<Times>> = []
-    for _ in 0..cmds.len() {
+    for _ in 0..runners.len() {
         let empty: Vec<Times> = []
         for i in 0..trace.cases.len() { empty.push(Times { id: utf8(trace.cases[i].id), runs: [] }) }
         times.push(empty)
@@ -26,18 +26,18 @@ pub fn measure(trace: Trace, port: Option<Vec<str>>, ignore_stderr: bool) -> Vec
     // All cases once, then all again, so that a machine that slows down widens every range instead of shifting some.
     for _ in 0..RUNS {
         for i in 0..trace.cases.len() {
-            for who in 0..cmds.len() { times[who][i].runs.push(time_case(cmds[who], trace.cases.view_of()[i], trace.header)?) }
+            for who in 0..runners.len() { times[who][i].runs.push(time_case(runners.view_of()[who], trace.cases.view_of()[i])?) }
         }
     }
     times
 }
 
-fn time_case(cmd: [str], c: Case, header: Header) -> f64
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+fn time_case(runner: Runner, c: Case) -> f64
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted, UsageError } {
-    let timed = time(cmd, c.given.to_input(), RunOptions { timeout_ms: header.timeout_ms, env: header.env.clone() })?
+    let timed = runner.time(c.given.to_input())?
     if timed is .Some(Timed { ns, code }) && code.to_f64() == c.out.exit { return ns.to_f64() / 1e6 }
-    fail UsageError { message: "${utf8(c.id)}: ${cmd[0]} timed out or ended differently while it was timed" }
+    fail UsageError { message: "${utf8(c.id)}: ${runner.cmd[0]} timed out or ended differently while it was timed" }
 }
 
 /// What `replay --time` prints.

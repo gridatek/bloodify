@@ -77,7 +77,7 @@ Section 2 covered these with docs and the skill, or dropped them. They now becom
 ### Step 2: time, random values and files
 
 - Done: [a fixed clock and fixed random values](../README.md#programs-that-use-the-time-or-random-values) while recording Node and Python programs
-- Compare the files that the original and the port write, in a fresh copy of a folder, so that no real file changes
+- Done: [compare the files](../README.md#programs-that-write-files) that the original and the port write, in a fresh copy of a folder
 - Let a port read files without writing them, if Blood can
 - Done: [a starter port](../templates/files) for programs that read files
 - Done: names for cases, and only the failing ones in `replay`'s report

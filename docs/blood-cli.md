@@ -24,7 +24,7 @@ Both must pass the shared tests, so a new feature is not done until both have it
 
 ```
 blood/   Blood package "bloodify": package.blood main.blood args.blood json.blood trace.blood run.blood
-         record.blood replay.blood files.blood temp.blood doctor.blood permissions.blood gate.blood,
+         record.blood replay.blood files.blood fixture.blood temp.blood doctor.blood permissions.blood gate.blood,
          with *_tests.blood
 node/    Node reference, with its unit tests
 test/    cli.test.ts, gate.test.ts and slug.test.ts run against either version
@@ -139,6 +139,14 @@ Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once.
 Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once. Both give the agent the same task and print the same report.
 
 One difference: Blood starts the agent in its own process group, so that stopping Bloodify also stops the agent and what it started. An agent that opens the terminal itself to read from it would hang there, and works under Node.
+
+## Checked for `record --fixture`
+
+Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once.
+
+- **The same trace and the same reports**, for new, changed, deleted and replaced files, folders, links, a named pipe, and names with emoji or line breaks. `versions.test.ts` compares them.
+- **A name or a link target that is not valid UTF-8 is refused** in both, because `std.sys.Fs.list` and `read_link` cannot return it.
+- **A port may create files with other permissions.** `std.sys.Fs.write` gives a new file mode 0600, where Node gives 0644. This is one reason why permissions are not compared.
 
 ## Done when
 

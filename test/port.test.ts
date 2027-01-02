@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
@@ -109,6 +109,17 @@ describe("port", { skip: noBlood, concurrency: 4 }, () => {
     assert.match(allowed.stdout, /\nwarn --allow Fs: .*review it before you trust a pass\n/);
     assert.match(allowed.stdout, /\nwarn the original exits 1 in .*c6.*: with --ignore stderr, a port that crashes there can pass\n/);
     assert.match(allowed.tasks[0]!, /The user also allows: Fs\. Only the user can allow more\./);
+  });
+
+  test("with a fixture, tells the agent about it and says what check says about writes", async () => {
+    const r = await port(["cp -r ready port"], [], (dir) => {
+      mkdirSync(join(dir, "files"));
+      const [header, ...cases] = readFileSync(join(dir, "trace.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      writeFileSync(join(dir, "trace.jsonl"), [{ ...header, fixture: "files" }, ...cases].map((line) => JSON.stringify(line) + "\n").join(""));
+    });
+    assert.equal(r.exit, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /\nport passed\nnote: only gate tries held-out inputs\nnote: network side effects and writes outside the copy of files are not checked\n$/);
+    assert.match(r.tasks[0]!, /\n- Every run starts in a fresh copy of this folder, .*: files\n- Never change/);
   });
 
   test("does not start the agent when the original has already changed", async () => {

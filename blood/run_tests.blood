@@ -1,7 +1,7 @@
 namespace bloodify
 
 /// Real programs and clock, with an environment that holds only what a test puts in it.
-layer Programs = { std.sys.Clock.Live, std.sys.Env.Test, std.sys.Signals.Live, std.sys.SystemFs, std.sys.SystemProcess }
+layer Programs = { std.sys.Clock.Live, std.sys.Env.Test, std.sys.Random.Live, std.sys.Signals.Live, std.sys.SystemFs, std.sys.SystemProcess }
 
 /// What `run` returned, with its output as text.
 @derive(std.Eq, std.Show)

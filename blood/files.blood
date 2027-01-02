@@ -8,8 +8,8 @@ pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { UsageError } {
 }
 
 /// Write into the file that is there, as Node does, instead of putting a new one in its place.
-pub fn write_file(path: str, content: str) needs { std.sys.Fs } fails { UsageError } {
-    let fd = try { std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, 0o666)? } catch {
+pub fn write_file(path: str, content: [u8], mode: u32 = 0o666) needs { std.sys.Fs } fails { UsageError } {
+    let fd = try { std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Truncate, mode)? } catch {
         std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, open '$path'" },
     }
     defer std.sys.Fs.close_quiet(move fd)

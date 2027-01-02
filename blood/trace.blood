@@ -2,9 +2,12 @@ namespace bloodify
 
 /// One line of an input file. It stays as it was read, because `record` writes it back. `name` is for reports only.
 pub struct Given { name: Option<Vec<u16>>, args: Json, stdin: Json }
-pub struct Output { exit: f64, stdout: Json, stderr: Json }
+/// `files` is there when the trace has a fixture. It holds what the program did to each path in its copy, as
+/// `{"path":...,"kind":"file|folder|link|other|gone","data":...}`. `data` is a file's contents or where a link leads.
+pub struct Output { exit: f64, stdout: Json, stderr: Json, files: Option<Vec<Json>> = .None }
 pub struct Case { id: Vec<u16>, given: Given, out: Output }
-pub struct Header { cmd: Vec<str>, env: Vec<(str, str)>, timeout_ms: u64 }
+/// Every case starts in a fresh copy of the folder `fixture`.
+pub struct Header { cmd: Vec<str>, env: Vec<(str, str)>, timeout_ms: u64, fixture: Option<str> = .None }
 pub struct Trace { header: Header, cases: Vec<Case> }
 
 /// Text when the bytes are valid UTF-8, base64 otherwise.
@@ -84,21 +87,24 @@ pub fn format_trace(trace: Trace) -> str {
     for entry in trace.header.env { set(mut env, utf16(entry.0), text(entry.1)) }
     let cmd: Vec<Json> = []
     for word in trace.header.cmd { cmd.push(text(word)) }
-    let out = stringify(object([
+    let header: Vec<(str, Json)> = [
         ("type", text("header")), ("v", number(1)), ("kind", text("cli")), ("cmd", Json.List { items: cmd }),
         ("env", Json.Object { fields: env }), ("timeout_ms", number(trace.header.timeout_ms)),
-    ]))
+    ]
+    if trace.header.fixture is .Some(fixture) { header.push(("fixture", text(fixture))) }
+    let out = stringify(object(header))
     out.push("\n")
     for i in 0..trace.cases.len() {
         let c = trace.cases.view_of()[i]
-        let result = object([
+        let result: Vec<(str, Json)> = [
             ("exit", Json.Number { value: c.out.exit }), ("stdout", c.out.stdout.clone()), ("stderr", c.out.stderr.clone()),
-        ])
+        ]
+        if c.out.files is .Some(files) { result.push(("files", Json.List { items: files.clone() })) }
         let entries: Vec<(str, Json)> = [("type", text("case")), ("id", Json.Text { units: c.id.clone() })]
         if c.given.name is .Some(name) { entries.push(("name", Json.Text { units: name.clone() })) }
         entries.push(("args", c.given.args.clone()))
         entries.push(("stdin", c.given.stdin.clone()))
-        entries.push(("out", result))
+        entries.push(("out", object(result)))
         out.push(stringify(object(entries)))
         out.push("\n")
     }
@@ -209,7 +215,12 @@ fn header_of(value: Json) -> Option<Header> {
         env.push((utf8(fields[i].key), utf8(units)))
     }
     let .Some(.Number { value: timeout }) = value.get("timeout_ms") else { return .None }
-    .Some(Header { cmd, env, timeout_ms: positive_integer(timeout)? })
+    let fixture: Option<str> = match value.get("fixture") {
+        .Some(.Text { units }) => .Some(utf8(units)),
+        .Some(_) => return .None,
+        .None => .None,
+    }
+    .Some(Header { cmd, env, timeout_ms: positive_integer(timeout)?, fixture })
 }
 
 /// Which call `templates/function/bloodify.mjs` could not record, and why.
@@ -228,8 +239,26 @@ fn case_of(value: Json) -> Option<Case> {
     if !exit.is_finite() || exit != exit.floor() { return .None }
     let stdout = stream_of(out, "stdout")?
     let stderr = stream_of(out, "stderr")?
+    let files: Option<Vec<Json>> = match out.get("files") {
+        .Some(.List { items }) => {
+            for i in 0..items.len() { if !is_change(items[i]) { return .None } }
+            .Some(items.clone())
+        },
+        .Some(_) => return .None,
+        .None => .None,
+    }
     let given = given_of(value, false)?
-    .Some(Case { id: id.clone(), given, out: Output { exit, stdout, stderr } })
+    .Some(Case { id: id.clone(), given, out: Output { exit, stdout, stderr, files } })
+}
+
+fn is_change(value: Json) -> bool {
+    let .Some(.Text { .. }) = value.get("path") else { return false }
+    let .Some(.Text { units }) = value.get("kind") else { return false }
+    match utf8(units) {
+        "file" | "link" => value.get("data") is .Some(data) && is_stream(data),
+        "folder" | "other" | "gone" => value.get("data").is_none(),
+        _ => false,
+    }
 }
 
 /// `value` when it is a whole number above 0 that JavaScript holds exactly.

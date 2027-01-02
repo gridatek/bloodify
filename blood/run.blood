@@ -14,7 +14,8 @@ pub enum Ended {
     Fault { why: str }
 }
 
-pub struct Ran { ended: Ended, stdout: std.bytes.Bytes, stderr: std.bytes.Bytes }
+/// `files` is there when the program ran in a copy of the fixture.
+pub struct Ran { ended: Ended, stdout: std.bytes.Bytes, stderr: std.bytes.Bytes, files: Option<Vec<Json>> = .None }
 
 /// Bad arguments, files or commands. The CLI prints the message and exits 2.
 @derive(std.Show)

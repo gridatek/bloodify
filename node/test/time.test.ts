@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { formatComparison, formatWorth } from "../src/time.ts";
+import { formatComparison, formatWorth, measure } from "../src/time.ts";
 import type { Times } from "../src/time.ts";
 
 // blood/time_tests.blood has the same numbers and the same reports. Change both together.
@@ -70,4 +73,21 @@ cannot tell how much is startup: no case takes twice as long as the fastest one 
 Either all of them are mostly startup, or even the fastest one does a lot of work
 hint: record one very small input and one that takes much longer`,
   );
+});
+
+test("the time to copy the fixture does not count", () => {
+  const fixture = mkdtempSync(join(tmpdir(), "bloodify-test-"));
+  try {
+    for (let i = 0; i < 500; i++) writeFileSync(join(fixture, String(i)), "x");
+    const start = performance.now();
+    const [[c1] = []] = measure({
+      header: { type: "header", v: 1, kind: "cli", cmd: ["true"], env: {}, timeout_ms: 10_000, fixture },
+      cases: [{ type: "case", id: "c1", args: [], stdin: "", out: { exit: 0, stdout: "", stderr: "", files: [] } }],
+    }, undefined, false);
+    const all = performance.now() - start;
+    const counted = c1!.runs.reduce((a, b) => a + b);
+    assert.ok(counted * 2 < all, `${counted} of ${all} ms`);
+  } finally {
+    rmSync(fixture, { recursive: true });
+  }
 });
