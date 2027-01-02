@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bloodify: port programs to Blood, checked at every step</title>
+<meta name="description" content="A free command-line tool that ports programs to the Blood language and checks every step against the original: record, replay, gate.">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbf9f5" media="(prefers-color-scheme: light)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Same input. Same output. New blood.">
+<meta property="og:description" content="Port programs to Blood, and check every step against the original.">
+<meta property="og:url" content="https://bloodify.dev/">
+<meta property="og:image" content="https://bloodify.dev/social.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Same input. Same output. New blood. Next to it, the Bloodify logo: two equal halves, one light and one red.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://bloodify.dev/">
+<link rel="icon" sizes="32x32" href="favicon-32.png">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preload" href="fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="style.css">
+<script src="script.js" defer></script>
+</head>
+<body>
+<!-- Two equal halves make a B: the original above, the port below. Icons: Lucide, see icons-license.txt. -->
+<svg hidden>
+  <symbol id="half-top" viewBox="3 0 9 15"><path d="M3 0h5.5a3.5 3.5 0 0 1 0 7H3z"/></symbol>
+  <symbol id="half-bottom" viewBox="3 0 9 15" overflow="visible"><path d="M3 8h5.5a3.5 3.5 0 0 1 0 7H3z"/></symbol>
+  <symbol id="copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="arrow" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+</svg>
+
+<header class="wrap top">
+  <a class="name" href="/" aria-label="Bloodify, home"><svg class="mark" aria-hidden="true"><use href="#half-top"/><use class="port" href="#half-bottom"/></svg>Bloodify</a>
+  <nav aria-label="Main">
+    <a class="wide" href="https://github.com/gridatek/bloodify/tree/main/docs">Docs</a>
+    <a class="wide" href="https://github.com/gridatek/bloodify/blob/main/CHANGELOG.md">Changelog</a>
+    <a href="https://github.com/gridatek/bloodify">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="wrap hero">
+    <h1><span>Same input.</span> <span>Same output.</span> <span>New blood.</span></h1>
+    <div class="start">
+      <p class="lead">Port programs to Blood, and check every step against the original.</p>
+      <div class="get">
+        <div class="box">
+          <code>npm install -g bloodify</code>
+          <button class="copy" type="button" aria-label="Copy the install command"><svg class="icon" aria-hidden="true"><use class="todo" href="#copy"/><use class="done" href="#check"/></svg></button>
+        </div>
+        <a class="go" href="https://github.com/gridatek/bloodify">View on GitHub<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a>
+        <p class="small">Free, under the MIT License. Early preview.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="watch">
+    <div class="wrap intro">
+      <h2>Watch the gate catch one character.</h2>
+      <p>This is the slug example, with one bug put in on purpose. The messages are Bloodify’s own.</p>
+    </div>
+
+    <!-- Without script, this shows state 2. style.css has what each state shows, and script.js moves from one to the next. -->
+    <div id="demo" data-state="2">
+      <div class="wrap diagram">
+        <p class="case">Case c1, with <code>--lower</code></p>
+        <p class="input">Hello World</p>
+        <div class="split" aria-hidden="true"><span class="line"></span><span class="line on"></span></div>
+        <div class="panes">
+          <div class="pane">
+            <div><p class="head">Original <span>slug.mjs, in Node</span></p><code>.replace(/[^A-Za-z0-9]+/g, "-")</code></div>
+            <div class="out" role="img" aria-label="hello-world"><span style="--i:0">h</span><span style="--i:1">e</span><span style="--i:2">l</span><span style="--i:3">l</span><span style="--i:4">o</span><span style="--i:5">-</span><span style="--i:6">w</span><span style="--i:7">o</span><span style="--i:8">r</span><span style="--i:9">l</span><span style="--i:10">d</span><span class="caret"></span></div>
+          </div>
+          <div class="pane">
+            <div><p class="head">Blood port <span>main.blood, in Blood</span></p><code>out.push_byte('<span class="swap"><span class="code-old">_</span><span class="code-new" aria-hidden="true">-</span></span>')</code></div>
+            <div class="out" id="port-out" role="img" aria-label="hello_world"><span style="--i:0">h</span><span style="--i:1">e</span><span style="--i:2">l</span><span style="--i:3">l</span><span style="--i:4">o</span><span class="bad" style="--i:5"><span class="swap"><span class="old">_</span><span class="new">-</span></span></span><span style="--i:6">w</span><span style="--i:7">o</span><span style="--i:8">r</span><span style="--i:9">l</span><span style="--i:10">d</span><span class="caret"></span></div>
+          </div>
+        </div>
+        <div class="merge" aria-hidden="true"><span class="line"></span><span class="line on"></span></div>
+      </div>
+      <div class="gate" aria-hidden="true"><i></i><i></i><b></b></div>
+      <div class="wrap verdict" aria-live="polite">
+        <strong class="shut">Gate shut</strong>
+        <strong class="passed">Gate passed</strong>
+        <p class="v1">Waiting for both outputs.</p>
+        <pre class="v2">stdout: differs at character 5
+  expected "hello-world\n"
+  got      "hello_world\n"</pre>
+        <p class="v3">The outputs match. Checking the other cases.</p>
+        <pre class="v4">note: file and network side effects are not checked</pre>
+      </div>
+      <div class="wrap steps">
+        <button class="step" type="button"><span>Input arrives</span><small>Both programs get the same input.</small></button>
+        <button class="step" type="button"><span>Outputs differ</span><small>One character keeps the gate shut.</small></button>
+        <button class="step" type="button"><span>Port fixed</span><small>One line changes, and both run again.</small></button>
+        <button class="step" type="button"><span>Gate passed</span><small>All 7 recorded and 5 held-out cases match.</small></button>
+        <button class="play" type="button" aria-label="Pause the demo"><svg class="icon pause" viewBox="0 0 24 24" aria-hidden="true"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg><svg class="icon resume" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5v17a1 1 0 0 0 1.5.86l14-8.5a1 1 0 0 0 0-1.72l-14-8.5A1 1 0 0 0 6 3.5z"/></svg><svg class="icon again" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <h2>Record, replay, gate.</h2>
+    <ol class="stages">
+      <li><svg class="mark" aria-hidden="true"><use href="#half-top"/><use class="port empty" href="#half-bottom"/></svg><h3>Record</h3><p>Run the original on your inputs and save its output and exit code.</p></li>
+      <li><svg class="mark" aria-hidden="true"><use href="#half-top"/><use class="port gray" href="#half-bottom"/></svg><h3>Replay</h3><p>Run the Blood port on the same inputs and compare, byte for byte.</p></li>
+      <li><svg class="mark" aria-hidden="true"><use href="#half-top"/><use class="port" href="#half-bottom"/></svg><h3>Gate</h3><p>Stop on any difference, even on inputs the port was never shown.</p></li>
+    </ol>
+  </section>
+
+  <section class="wrap story">
+    <div>
+      <h2>Bloodify is written in Blood, and checked against its own Node version.</h2>
+      <p>The Node version came first, and it is still the reference. On every pull request, Bloodify records what it does and gates the Blood version against it.</p>
+    </div>
+    <div class="halves"><p>Node version<br>the reference</p><p>Blood version<br>checked against it</p></div>
+  </section>
+
+  <section class="wrap">
+    <div class="intro">
+      <h2>Three example ports.</h2>
+      <p class="balance">About 2 to 13 times faster than Node on large inputs.</p>
+    </div>
+    <!-- The roles are for the phone, where the rows are no longer laid out as a table. Bars: (times - 1) / 13. -->
+    <table class="ports" role="table">
+      <thead role="rowgroup"><tr role="row">
+        <th role="columnheader" scope="col">Port</th>
+        <th role="columnheader" scope="col">Large input</th>
+        <th role="columnheader" scope="col" aria-label="Times faster than Node, as a bar"><div class="scale" aria-hidden="true"><span>Node</span><span>5 times</span><span>10 times</span></div></th>
+        <th role="columnheader" scope="col">Faster by</th>
+      </tr></thead>
+      <tbody role="rowgroup">
+        <tr role="row"><th role="rowheader" scope="row"><code>slug</code><span>Turns text into a web address</span></th><td role="cell">10 MB of text</td><td role="cell"><div class="bar" aria-hidden="true"><i style="--from:6.2;--to:13"></i></div></td><td role="cell">6 to 13 times</td></tr>
+        <tr role="row"><th role="rowheader" scope="row"><code>semsort</code><span>Sorts version numbers</span></th><td role="cell">100,000 versions</td><td role="cell"><div class="bar" aria-hidden="true"><i style="--from:2.2;--to:3.4"></i></div></td><td role="cell">2 to 3 times</td></tr>
+        <tr role="row"><th role="rowheader" scope="row"><code>envcheck</code><span>Compares the keys of .env and .env.example</span></th><td role="cell">Two files of 100,000 lines</td><td role="cell"><div class="bar" aria-hidden="true"><i style="--from:1.8;--to:4.3"></i></div></td><td role="cell">2 to 4 times</td></tr>
+      </tbody>
+    </table>
+    <div class="intro notes">
+      <p>On small inputs you mostly save startup: Node takes 20 to 40 ms to start, a Blood program 1 to 4 ms.</p>
+      <div><p>Each bar spans two ways of measuring.</p><a class="go" href="https://github.com/gridatek/bloodify/blob/main/docs/speed.md">How it was measured<svg class="icon" aria-hidden="true"><use href="#arrow"/></svg></a></div>
+    </div>
+  </section>
+
+  <section class="wrap honest">
+    <div><h2>What it does not check.</h2><p>Network requests, and files unless you ask. Bloodify compares the exit code, stdout and stderr, and the files in one folder if you name it. A port that sends a wrong request can still pass, and the gate says so on every run.</p></div>
+    <div><h2>An early preview.</h2><p>Blood is pre-alpha, so a new Blood version can break Bloodify. This one is checked on Blood 0.0.30 and Linux. macOS is untested, and Windows is not supported.</p></div>
+  </section>
+
+  <section class="wrap install">
+    <h2>Install it.</h2>
+    <div class="command">
+      <code>npm install -g bloodify</code>
+      <button class="copy" type="button" aria-label="Copy the install command"><svg class="icon" aria-hidden="true"><use class="todo" href="#copy"/><use class="done" href="#check"/></svg><span aria-hidden="true">Copy</span></button>
+    </div>
+    <div class="needs">
+      <p>Needs Node 22.18 or newer, and to check a port, Blood 0.0.30 and Clang 16 or newer.</p>
+      <p>This is the Node version. To run the one written in Blood, <a href="https://github.com/gridatek/bloodify#from-github">build it from GitHub</a>.</p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span class="name"><svg class="mark" aria-hidden="true"><use href="#half-top"/><use class="port" href="#half-bottom"/></svg>Bloodify</span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/gridatek/bloodify">GitHub</a>
+      <a href="https://www.npmjs.com/package/bloodify">npm</a>
+      <a href="https://github.com/gridatek/bloodify/tree/main/docs">Docs</a>
+      <a href="https://github.com/gridatek/bloodify/blob/main/CHANGELOG.md">Changelog</a>
+      <a href="https://blood-lang.org">Blood language</a>
+    </nav>
+    <p>MIT License. © 2027 GridaTek</p>
+  </div>
+</footer>
+</body>
+</html>
