@@ -4,6 +4,10 @@ Port your Rust, Node, Python, Go or C program to the [Blood language](https://bl
 
 **[bloodify.dev](https://bloodify.dev)**
 
+![The npm cowsay and its Blood port print the same cow. Then bloodify gate passes, with 443 recorded and 496 held-out cases.](docs/cowsay.gif)
+
+An agent wrote [this port of cowsay](examples/cowsay). All 190 drawings match the original, and so do 496 inputs that the agent never saw.
+
 1. **Record** what the original does.
 2. **Replay** the same inputs against the Blood port.
 3. **Gate** on any difference.
