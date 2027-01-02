@@ -88,7 +88,6 @@ Done, and released in 0.3.0, except for reading files without writing them.
 
 - Checking what a port sends over the network
 - macOS testing and Windows support
-- A desktop app, only if users ask
 
 ## What makes Bloodify different
 
