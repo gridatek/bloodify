@@ -38,6 +38,7 @@ templates/port/  starter port to copy, whose tests run on in-memory fakes
 templates/files/ the same for a program that reads files, with node_error.blood, the table of Node's error names
 templates/function/  for one function of a Node app (docs/porting-a-function.md): bloodify.mjs to copy into the app, and a starter port/
 templates/fixed/ a fixed clock and random values: fixed.mjs and fixed.py run the original with them, fixed.blood gives them to the port
+site/            bloodify.dev, plain HTML and CSS without a build. Its versions and speed figures change with a release
 ```
 
 In both versions, `run` spawns one case and captures its result, `fixture` gives it a fresh copy of the fixture when the trace has one, and diffing lives in `replay`.
