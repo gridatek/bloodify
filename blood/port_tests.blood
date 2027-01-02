@@ -1,0 +1,19 @@
+namespace bloodify
+
+test "the task has the failure only after the first round" {
+    let trace = recorded(Output { exit: 0.0, stdout: text(""), stderr: text("") }, 1)
+    let first = prompt(trace, "t.jsonl", "my port", "")
+    assert first.contains("one per line: t.jsonl\n")
+    assert first.contains("package: my port\n")
+    assert !first.contains("last check")
+    assert prompt(trace, "t.jsonl", "my port", "FAIL x") == "$first\nThe last check failed:\n\nFAIL x\n"
+}
+
+test "only files have contents to watch" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/w")?
+        std.sys.Fs.write("/w/slug.mjs", [1u8, 255u8])?
+        assert contents("/w/slug.mjs") == Option.Some([1u8, 255u8].to_vec())
+        for path in ["/w", "/w/none", "--lower", ""] { assert contents(path).is_none() }
+    }
+}

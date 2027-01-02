@@ -120,6 +120,12 @@ Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once.
 - **The same inputs.** 4,200 inputs from six seeds and option sets, with text, emoji, lone surrogates and bytes that are not UTF-8, were the same in both versions.
 - **The same report and `--out` file**, including how each input was shortened.
 
+## Checked for `port`
+
+Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once. Both give the agent the same task and print the same report.
+
+One difference: Blood starts the agent in its own process group, so that stopping Bloodify also stops the agent and what it started. An agent that opens the terminal itself to read from it would hang there, and works under Node.
+
 ## Done when
 
 - The shared tests pass against the Blood version in CI, with nothing skipped.

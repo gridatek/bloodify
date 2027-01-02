@@ -43,7 +43,7 @@ jobs:
       - name: Run the shared tests on the Blood version, with nothing skipped
         run: |
           (cd blood && blood build -o "$RUNNER_TEMP/bloodify")
-          BLOODIFY_BIN="$RUNNER_TEMP/bloodify" node --test --test-reporter=tap test/cli.test.ts test/gate.test.ts test/slug.test.ts test/function.test.ts | tee blood.tap
+          BLOODIFY_BIN="$RUNNER_TEMP/bloodify" node --test --test-reporter=tap test/cli.test.ts test/gate.test.ts test/slug.test.ts test/port.test.ts test/function.test.ts | tee blood.tap
           grep -qx '# skipped 0' blood.tap
       - name: Pack the npm package and install it outside the repository
         run: |
@@ -56,7 +56,7 @@ jobs:
           # Some tests clear the PATH, where the package's "#!/usr/bin/env node" would not find Node.
           printf '#!/bin/sh\nexec "%s" "%s" "$@"\n' "$(command -v node)" "$RUNNER_TEMP/npm/node_modules/.bin/bloodify" > "$RUNNER_TEMP/bloodify-npm"
           chmod +x "$RUNNER_TEMP/bloodify-npm"
-          BLOODIFY_BIN="$RUNNER_TEMP/bloodify-npm" node --test --test-reporter=tap test/cli.test.ts test/gate.test.ts test/slug.test.ts | tee npm.tap
+          BLOODIFY_BIN="$RUNNER_TEMP/bloodify-npm" node --test --test-reporter=tap test/cli.test.ts test/gate.test.ts test/slug.test.ts test/port.test.ts | tee npm.tap
           grep -qx '# skipped 0' npm.tap
       - name: Run the built program without Node
         working-directory: examples/slug

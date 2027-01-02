@@ -4,7 +4,8 @@ namespace bloodify
 pub struct Input { args: Vec<str>, stdin: Vec<u8> }
 
 /// `env` is laid over the current environment. A `timeout_ms` of 0 means no limit, and an empty `cwd` the current one.
-pub struct RunOptions { timeout_ms: u64, env: Vec<(str, str)> = [], cwd: str = "" }
+/// With `show`, the output goes to the terminal instead of the result.
+pub struct RunOptions { timeout_ms: u64, env: Vec<(str, str)> = [], cwd: str = "", show: bool = false }
 
 @derive(std.Eq, std.Show)
 pub enum Ended {
@@ -48,11 +49,16 @@ fn run_program(program: str, cmd: [str], input: Input, options: RunOptions, sign
     command.cwd = options.cwd.clone()
 
     let deadline = deadline_after(options.timeout_ms)
-    let child = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?
+    let streams = std.sys.SpawnOptions.piped()
+    if options.show {
+        streams.stdout = .Inherit
+        streams.stderr = .Inherit
+    }
+    let child = std.sys.spawn_io(command, streams)?
     let stdout = std.bytes.Bytes.new()
     let stderr = std.bytes.Bytes.new()
     let exited = try {
-        exchange(mut child, input.stdin, mut stdout, mut stderr, deadline, signals)?
+        exchange(mut child, input.stdin, !options.show, mut stdout, mut stderr, deadline, signals)?
         Option.Some(wait_for(mut child, deadline, signals)?)
     } catch {
         std.sys.IoError { kind: .TimedOut, .. } => .None,
@@ -86,13 +92,13 @@ fn run_program(program: str, cmd: [str], input: Input, options: RunOptions, sign
 /// Every call here returns at once. `IoChild.write_all` loses the output so far when a timeout stops it, and a read
 /// that waits for one stream fails once the other has sent `std.sys.MAX_CAPTURE_BYTES`.
 fn exchange(
-    mut child: std.sys.IoChild, stdin: [u8], mut stdout: std.bytes.Bytes, mut stderr: std.bytes.Bytes, deadline: u64,
-    signals: std.sys.SignalWatcher,
+    mut child: std.sys.IoChild, stdin: [u8], collect: bool, mut stdout: std.bytes.Bytes, mut stderr: std.bytes.Bytes,
+    deadline: u64, signals: std.sys.SignalWatcher,
 ) needs { std.sys.Clock, std.sys.Process, std.sys.Signals } fails { Interrupted, std.sys.IoError } {
     let at: u64 = 0
     let feeding = true
-    let out_open = true
-    let err_open = true
+    let out_open = collect
+    let err_open = collect
     while feeding || out_open || err_open {
         let _ = left(deadline)?
         stop_if_asked(signals)?

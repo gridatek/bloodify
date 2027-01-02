@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+  chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -268,6 +268,24 @@ describe("the two versions", { skip: noBlood }, () => {
       assert.equal(r.exit, exit, name + r.stdout + r.stderr);
       assert.match(r.stdout, /note: file and network side effects are not checked\n$/);
       if (["fails-replay", "changed-original"].includes(name)) assert.equal(same(check(name)).exit, exit, name);
+    }
+  });
+
+  test("run an agent in the same way, and tell it the same", () => {
+    write("agent.sh", "cat >> tasks", "echo hi 😀; echo warn >&2", "[ -e loop/port ] && exit 3", "cp -r loop/ready loop/port");
+    const runs = [NODE, BLOOD].map((version) => {
+      rmSync(join(cwd, "loop"), { recursive: true, force: true });
+      rmSync(join(cwd, "tasks"), { force: true });
+      slug("loop", [["port/main.blood", "slug: empty result", "slug: 😀 nothing left"]]);
+      renameSync(join(cwd, "loop/port"), join(cwd, "loop/ready"));
+      return { ...bloodify(version, ["port", "loop/trace.jsonl", "--port", "loop/port", "--", "sh", "agent.sh"]), tasks: bytes("tasks") };
+    });
+    assert.deepEqual(runs[1], runs[0]);
+    assert.equal(runs[0]!.exit, 1);
+    assert.match(runs[0]!.stdout, /\nround 2 of 5\n.*\nwarn the agent exited 3\n[^]*\nstopped: the same failure came twice\nport failed\n$/);
+    assert.match(runs[0]!.tasks, /\nThe last check failed:\n\nFAIL replay of 7 cases: /);
+    for (const args of [["port"], ["port", "--", "x"], ["port", "x", "--held-out", "y", "--port", "z", "--", "x"], ["port", "x", "--port", "y", "--rounds", "1.5", "--", "x"]]) {
+      assert.equal(same(args).exit, 2, args.join(" "));
     }
   });
 

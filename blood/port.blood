@@ -1,0 +1,95 @@
+namespace bloodify
+
+/// `file` is where the trace is, and `port` the folder of the Blood package, which the agent may still have to create.
+pub struct PortOptions { file: str, port: str, rounds: u64, agent: Vec<str> }
+
+struct Watched { path: str, bytes: Vec<u8> }
+
+/// Let the agent work on the port until `check` passes. Returns false when it gives up, and fails when it cannot go on.
+pub fn port(trace: Trace, options: PortOptions) -> bool
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
+    fails { Interrupted, UsageError } {
+    // Before the agent costs anything.
+    refuse_broken_toolchain()?
+    refuse_changed_original(trace, false)?
+    let watched: Vec<Watched> = []
+    let paths: Vec<str> = [options.file.clone()]
+    for word in trace.header.cmd { paths.push(word.clone()) }
+    for path in paths {
+        if contents(path) is .Some(bytes) { watched.push(Watched { path: path.clone(), bytes: bytes.clone() }) }
+    }
+
+    let rounds = options.rounds
+    print("warn the agent is not sandboxed: it can read, change and delete whatever you can. Keep held-out inputs where it cannot read them")
+    print("warn every round can cost money, and there can be up to $rounds")
+    let seen: Vec<str> = []
+    for round in 1..rounds + 1 {
+        print("round $round of $rounds")
+        let last = if seen.is_empty() { "" } else { seen[seen.len() - 1].clone() }
+        let task = Input { args: [], stdin: std.bytes.of_str(prompt(trace, options.file, options.port, last)) }
+        match run(options.agent, task, RunOptions { timeout_ms: 0, show: true })?.ended {
+            .Fault { why } => print("warn the agent was $why"),
+            .Exit { code } => if code != 0 { print("warn the agent exited $code") },
+        }
+
+        for i in 0..watched.len() {
+            let same = if contents(watched[i].path) is .Some(bytes) { bytes == watched[i].bytes } else { false }
+            if !same { fail UsageError { message: "the agent changed ${watched[i].path}, so the port was not judged" } }
+        }
+        // Catches a change in a file that the command does not name, such as a module.
+        let drift = replay(trace, trace.header.cmd, false)?
+        if count_failed(drift) > 0 {
+            fail UsageError {
+                message: "the original no longer reproduces the trace since the agent ran, so the port was not judged\n${format_results(drift)}",
+            }
+        }
+
+        let failure = check(trace, options.port)?
+        if failure == "" { return true }
+        if has(seen, failure) {
+            print("stopped: the same failure came twice")
+            return false
+        }
+        seen.push(failure)
+    }
+    print("stopped: check still fails after round $rounds")
+    false
+}
+
+/// The step of `check` that failed, or "" when all passed.
+fn check(trace: Trace, port: str) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
+    fails { Interrupted, UsageError } {
+    if !is_there(join_path(port, "package.blood")) { return step("port", "no package.blood in $port") }
+    gate(trace, GateOptions { port: port.clone(), held_out: .None, ignore_stderr: false, allow: [] })?
+}
+
+/// `failure` is empty in the first round.
+fn prompt(trace: Trace, file: str, port: str, failure: str) -> str {
+    let words: Vec<Json> = []
+    for word in trace.header.cmd { words.push(text(word)) }
+    let out = "Port a command-line program to the Blood language. For any input, the port must print the same stdout and stderr as the original, and exit with the same code.
+
+Original command: ${stringify(Json.List { items: words })}
+Recorded runs of it, one per line: $file
+Folder for the Blood package: $port
+
+- Never change the original or the recorded runs, or the work stops. If the original has a bug, port the bug.
+- Never hard-code recorded outputs. Port the logic. The port will be tried on other inputs.
+- Never look for held-out inputs, and never run bloodify gate.
+- Nobody can answer questions while you work. Say at the end what is unclear.
+- Follow the bloodify skill if you have it. Otherwise start with: blood guide
+- bloodify check tests the port with the recorded runs. It runs again when you stop.
+"
+    if failure != "" { out.push("\nThe last check failed:\n\n$failure\n") }
+    out
+}
+
+/// The bytes of a file, or none when `path` is not one, as most words of a command are not.
+fn contents(path: str) -> Option<Vec<u8>> needs { std.sys.Fs } {
+    try {
+        let stat = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?
+        if stat.kind != std.sys.FileKind.File { return .None }
+        Option.Some(std.sys.Fs.read(path)?)
+    } catch { std.sys.IoError { .. } => .None }
+}

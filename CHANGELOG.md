@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `port` runs a coding agent of your choice and `check` in turns, until `check` passes or the agent gets stuck. The agent is not sandboxed.
+
 ## 0.2.0
 
 Still an early preview, checked on Blood 0.0.30 only. Traces recorded with 0.1.0 still work.
