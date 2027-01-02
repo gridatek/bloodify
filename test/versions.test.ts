@@ -53,7 +53,7 @@ describe("the two versions", { skip: noBlood }, () => {
       { args: ["é 😀"], stdin: "日本\u2028\n" },
       '{"args":["half \\ud83d"],"stdin":"\\ude00 and \\ud83d\\ude00"}',
       { args: [], stdin: { b64: "/wD+" } },
-      { args: ["no stdin"] },
+      { args: ["no stdin"], name: "é\u2028\u0007 😀" },
       "  ",
       { args: ['\t"q"\\\u0001\u007f/'], stdin: "a\r\n" },
       '{ "stdin" : {"x":[1e21,0.50,-0,1e-7,null],"2":1,"1":true,"b64":"aA=="}, "args" : [ ] }',
@@ -67,7 +67,7 @@ describe("the two versions", { skip: noBlood }, () => {
     assert.equal(bytes("blood.jsonl"), bytes("node.jsonl"));
     for (const [name, version] of [["node.jsonl", BLOOD], ["blood.jsonl", NODE]] as const) {
       const r = bloodify(version, ["replay", name, ...ECHO]);
-      assert.deepEqual(r, { exit: 0, stdout: "ok   c1\nok   c2\nok   c3\nok   c4\nok   c5\nok   c6\n6 cases, 0 failed\n", stderr: "" });
+      assert.deepEqual(r, { exit: 0, stdout: "6 cases, 0 failed\n", stderr: "" });
     }
   });
 
@@ -80,7 +80,7 @@ describe("the two versions", { skip: noBlood }, () => {
       cases.push(differs("shorter", text, pad + "😀".repeat(11)), differs("longer", pad + "😀".repeat(11), text));
     }
     cases.push(differs("half", "😀", "😁"), differs("bytes", "😀", { b64: "/w==" }), differs("control", "\u0000\n\u2028", '"\\'));
-    write("differs.jsonl", header, ...cases, '{"type":"case","id":"\\ud800","args":[],"stdin":"","out":{"exit":1e0,"stdout":"\\ud800","stderr":""}}');
+    write("differs.jsonl", header, ...cases, '{"type":"case","id":"\\ud800","name":"\\ud800 é\\n","args":[],"stdin":"","out":{"exit":1e0,"stdout":"\\ud800","stderr":""}}');
     const report = same(["replay", "differs.jsonl", "--", "cat"]);
     assert.equal(report.exit, 1);
     // Node counts UTF-16 units, so the two halves of an emoji are two characters.
@@ -93,7 +93,7 @@ describe("the two versions", { skip: noBlood }, () => {
     for (const script of ["echo hi; sleep 30", "kill -TERM $$", "exit 101", "echo oops >&2"]) {
       for (const flags of [[], ["--json"], ["--ignore", "stderr"]]) same(["replay", "plain.jsonl", ...flags, "--", "sh", "-c", script]);
     }
-    write("two.jsonl", { args: ["a"], stdin: "" }, { args: ["b"], stdin: "" });
+    write("two.jsonl", { args: ["a"], stdin: "" }, '{"args":["b"],"name":"\\ud83d\\n\\u007f"}');
     for (const script of ["echo $$", "echo $$ >&2; echo $$", "exit 101", "kill -KILL $$"]) {
       assert.equal(same(["record", "--inputs", "two.jsonl", "--out", "never", "--", "sh", "-c", script]).exit, 1);
     }

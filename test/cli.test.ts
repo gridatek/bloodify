@@ -25,7 +25,7 @@ test("record then replay: 0 on a match, 1 on a mismatch", () => {
   });
   assert.deepEqual(bloodify(["replay", "t.jsonl", "--", "echo", "hi"]), {
     exit: 0,
-    stdout: "ok   c1\nok   c2\n2 cases, 0 failed\n",
+    stdout: "2 cases, 0 failed\n",
     stderr: "",
   });
   const bad = bloodify(["replay", "t.jsonl", "--json", "--", "echo", "ho"]);
@@ -54,6 +54,19 @@ test("a failed replay ends with a hint about changed files, but not with --json"
   assert.doesNotMatch(bloodify(["replay", "reads.trace", "--json", "--", "cat"]).stdout, /hint/);
 });
 
+test("a case name is recorded, and shown when the case is rejected or fails", () => {
+  writeFileSync(join(cwd, "named.jsonl"), '{"args":["a"],"name":"first one"}\n{"args":["b"]}\n');
+  const record = (...cmd: string[]) => bloodify(["record", "--inputs", "named.jsonl", "--out", "named.trace", "--", ...cmd]);
+  assert.match(record("sh", "-c", "echo $$").stderr, /^c1 "first one": unstable stdout\nc2: unstable stdout\n/);
+  assert.equal(record("echo").exit, 0);
+  assert.match(readFileSync(join(cwd, "named.trace"), "utf8"), /\n{"type":"case","id":"c1","name":"first one","args":\["a"\],"stdin":"",/);
+  const replay = (...rest: string[]) => bloodify(["replay", "named.trace", ...rest]).stdout;
+  assert.match(replay("--", "echo", "x"), /^FAIL c1 "first one"\n {2}stdout: [^]*\nFAIL c2\n/);
+  // Only the failed case is listed.
+  assert.match(replay("--", "sh", "-c", '[ "$1" = b ] || echo "$1"', "sh"), /^FAIL c2\n[^]*\n2 cases, 1 failed\nhint/);
+  assert.deepEqual(JSON.parse(replay("--json", "--", "echo")).cases, [{ id: "c1", name: "first one", pass: true, diffs: [] }, { id: "c2", pass: true, diffs: [] }]);
+});
+
 test("replay --ignore stderr", () => {
   assert.equal(recordTo("err.jsonl", "--", "sh", "-c", "echo one >&2").exit, 0);
   const port = ["--", "sh", "-c", "echo two >&2"];
@@ -76,7 +89,7 @@ test("replay --time and worth-it time the original, without changing the exit co
 
   const faster = replay("--time", "--", "sh", "-c", "echo done");
   assert.equal(faster.exit, 0);
-  assert.match(faster.stdout, /\n2 cases, 0 failed\ntime, without startup \(original [\d.]+ ms, port [\d.]+ ms\):\n {2}c2: original [\d.]+ ms, port [\d.]+ ms: port .+ faster.*\n {2}1 case is mostly startup, not compared\nnote: .+\n$/);
+  assert.match(faster.stdout, /^2 cases, 0 failed\ntime, without startup \(original [\d.]+ ms, port [\d.]+ ms\):\n {2}c2: original [\d.]+ ms, port [\d.]+ ms: port .+ faster.*\n {2}1 case is mostly startup, not compared\nnote: .+\n$/);
   assert.equal(runs() - before, 2 * 11);
 
   const worth = bloodify(["worth-it", "time.jsonl"]);
@@ -90,7 +103,7 @@ test("without a working original, replay --time has no times and worth-it exits 
   writeFileSync(join(cwd, "version"), "new");
   const r = bloodify(["replay", "drift.jsonl", "--time", "--", "sh", "-c", "printf old"]);
   assert.equal(r.exit, 0);
-  assert.match(r.stdout, /\n2 cases, 0 failed\ntime: not compared\. the original no longer reproduces the trace/);
+  assert.match(r.stdout, /^2 cases, 0 failed\ntime: not compared\. the original no longer reproduces the trace/);
   const worth = bloodify(["worth-it", "drift.jsonl"]);
   assert.equal(worth.exit, 2);
   assert.match(worth.stderr, /^bloodify: the original no longer reproduces the trace/);

@@ -35,6 +35,7 @@ examples/vary/   one function of a web server: server.mjs append.mjs README.md o
 skills/bloodify/ SKILL.md, which takes an agent through a port
 examples/call-from-node/  an experiment: a Node program calls Blood through WebAssembly. call.mjs port/ (docs/calling-blood-from-node.md)
 templates/port/  starter port to copy, whose tests run on in-memory fakes
+templates/files/ the same for a program that reads files, with node_error.blood, the table of Node's error names
 templates/function/  for one function of a Node app (docs/porting-a-function.md): bloodify.mjs to copy into the app, and a starter port/
 ```
 
@@ -55,7 +56,7 @@ bloodify gate   trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore s
 Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 usage error, broken toolchain or unusable original.
 
 - `record` runs every case twice and rejects unstable output and exit 101. It saves only the env vars named by `--env`.
-- `replay` compares exit code, stdout and stderr exactly. When a case fails, its text report ends with a hint that files the program reads
+- `replay` compares exit code, stdout and stderr exactly, and lists only the cases that fail (`--json` lists all). When a case fails, its text report ends with a hint that files the program reads
   may have changed. `--json`, `check` and `gate` do not print it.
 - `replay --time` times both programs after a passing replay and never changes the exit code. `worth-it` times the original only, and predicts no speedup.
   Each program's fastest case counts as its startup. Both run the original 11 times per case. They stay out of `check` and `gate`.
@@ -69,7 +70,7 @@ Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 
 - Before it runs the port on any case, `gate` checks that the original still reproduces the trace. So does `fuzz`. A wrong folder or a changed original exits 2.
 - For held-out inputs, the original runs under `record`'s rules, and the port is compared with it.
 - `gate` refuses a held-out file inside the `--port` folder (links resolved) and held-out cases that the trace already has.
-- `gate` names the held-out cases that differ, never their values. When a Blood step fails, it runs `doctor` to tell a broken toolchain from a broken port.
+- `gate` gives the numbers of the held-out cases that differ, never their names or values. When a Blood step fails, it runs `doctor` to tell a broken toolchain from a broken port.
 - With `--ignore stderr`, `gate` lists the cases where the original exits 1, since a crashing port can pass them.
 - `gate` output must say that file and network side effects are not checked.
 - Keep held-out files out of the porting agent's workspace. What the agent can read, it can hard-code.
@@ -88,6 +89,7 @@ Input file, one case per line:
 ```
 
 `stdin` is optional here, and empty when it is missing. A trace always has it.
+An optional `"name":"..."` is for reports only. In a trace it comes after `id`.
 
 Trace file, a header and then one case per line:
 

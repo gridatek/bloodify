@@ -1,0 +1,36 @@
+namespace port
+
+/// What Node has in `error.code` for the same failure. Blood has names for some errors, and Linux's number for the rest.
+pub fn node_error(kind: std.sys.IoKind) -> str {
+    match kind {
+        .NotFound => "ENOENT",
+        .Denied => "EACCES",
+        .NotPermitted => "EPERM",
+        .Exists => "EEXIST",
+        .NotDir => "ENOTDIR",
+        .IsDir => "EISDIR",
+        .NotEmpty => "ENOTEMPTY",
+        .Invalid => "EINVAL",
+        .TimedOut => "ETIMEDOUT",
+        .BrokenPipe => "EPIPE",
+        .WouldBlock => "EAGAIN",
+        .Other { code: 5 } => "EIO",
+        .Other { code: 6 } => "ENXIO",
+        .Other { code: 9 } => "EBADF",
+        .Other { code: 12 } => "ENOMEM",
+        .Other { code: 16 } => "EBUSY",
+        .Other { code: 18 } => "EXDEV",
+        .Other { code: 19 } => "ENODEV",
+        .Other { code: 23 } => "ENFILE",
+        .Other { code: 24 } => "EMFILE",
+        .Other { code: 26 } => "ETXTBSY",
+        .Other { code: 27 } => "EFBIG",
+        .Other { code: 28 } => "ENOSPC",
+        .Other { code: 30 } => "EROFS",
+        .Other { code: 36 } => "ENAMETOOLONG",
+        .Other { code: 40 } => "ELOOP",
+        .Other { code: 75 } => "EOVERFLOW",
+        // Not in the table: shows what Blood calls it, so that you can add it.
+        other => "$other",
+    }
+}

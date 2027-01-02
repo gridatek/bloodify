@@ -2,7 +2,7 @@ namespace bloodify
 
 fn inputs(words: [str]) -> Vec<Given> {
     let out: Vec<Given> = []
-    for word in words { out.push(Given { args: .List { items: [text(word)] }, stdin: text("in") }) }
+    for word in words { out.push(Given { name: .None, args: .List { items: [text(word)] }, stdin: text("in") }) }
     out
 }
 
