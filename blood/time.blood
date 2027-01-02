@@ -1,0 +1,139 @@
+namespace bloodify
+
+/// Milliseconds of each run of one case.
+pub struct Times { id: str, runs: Vec<f64> }
+
+const RUNS: u64 = 10
+/// A case that takes less than this many times the fastest one is mostly startup.
+const LONG: f64 = 2.0
+/// How far from equal the whole range must be to call a port faster or slower.
+const CLEAR: f64 = 1.1
+
+/// Time the original, and the port when there is one, on every case. Returns the times of each, in that order.
+pub fn measure(trace: Trace, port: Option<Vec<str>>, ignore_stderr: bool) -> Vec<Vec<Times>>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    // Also the original's warm-up. The port's is the replay.
+    refuse_changed_original(trace, ignore_stderr)?
+    let cmds: Vec<Vec<str>> = [trace.header.cmd.clone()]
+    if port is .Some(cmd) { cmds.push(cmd.clone()) }
+    let times: Vec<Vec<Times>> = []
+    for _ in 0..cmds.len() {
+        let empty: Vec<Times> = []
+        for i in 0..trace.cases.len() { empty.push(Times { id: utf8(trace.cases[i].id), runs: [] }) }
+        times.push(empty)
+    }
+    // All cases once, then all again, so that a machine that slows down widens every range instead of shifting some.
+    for _ in 0..RUNS {
+        for i in 0..trace.cases.len() {
+            for who in 0..cmds.len() { times[who][i].runs.push(time_case(cmds[who], trace.cases.view_of()[i], trace.header)?) }
+        }
+    }
+    times
+}
+
+fn time_case(cmd: [str], c: Case, header: Header) -> f64
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let timed = time(cmd, c.given.to_input(), RunOptions { timeout_ms: header.timeout_ms, env: header.env.clone() })?
+    if timed is .Some(Timed { ns, code }) && code.to_f64() == c.out.exit { return ns.to_f64() / 1e6 }
+    fail UsageError { message: "${utf8(c.id)}: ${cmd[0]} timed out or ended differently while it was timed" }
+}
+
+/// What `replay --time` prints.
+pub fn format_comparison(original: [Times], port: [Times]) -> str {
+    let from = startup(original).ms
+    let to = startup(port).ms
+    let lines: Vec<str> = []
+    for i in 0..original.len() {
+        let was = median(original[i].runs)
+        let now = median(port[i].runs)
+        if was < LONG * from && now < LONG * to { continue }
+        let ratios: Vec<f64> = []
+        for n in 0..original[i].runs.len() { ratios.push(ratio(original[i].runs[n] - from, port[i].runs[n] - to)) }
+        let sorted = ascending(ratios)
+        let verdict = compare(sorted[1], sorted[sorted.len() - 2])
+        lines.push("  ${original[i].id}: original ${fixed(was - from)} ms, port ${fixed(now - to)} ms: $verdict")
+    }
+    let short = original.len() - lines.len()
+    let startups = "original ${fixed(from)} ms, port ${fixed(to)} ms"
+    if lines.is_empty() { return "time: not compared, every case is mostly startup ($startups)\n$ADVICE" }
+    let out = "time, without startup ($startups):\n${std.text.join(lines, "\n")}\n"
+    if short > 0 { out.push("  ${mostly_startup(short)}, not compared\n") }
+    out.push("note: times change with the machine and the input. Run it again later, and trust only what stays the same")
+    out
+}
+
+/// What `worth-it` prints.
+pub fn format_worth(original: [Times]) -> str {
+    let fastest = startup(original)
+    let head = "${original.len()} cases, the original ran $RUNS times on each"
+    let lines: Vec<str> = []
+    for i in 0..original.len() {
+        let ms = median(original[i].runs)
+        if ms >= LONG * fastest.ms {
+            lines.push("  ${original[i].id}: ${fixed(ms)} ms, at most ${rounded(100.0 * fastest.ms / ms)}% is startup\n")
+        }
+    }
+    if lines.is_empty() {
+        return "$head\ncannot tell how much is startup: no case takes twice as long as the fastest one (${fastest.id}, ${fixed(fastest.ms)} ms)\nEither all of them are mostly startup, or even the fastest one does a lot of work\n$ADVICE"
+    }
+    let out = "$head\nstartup takes at most ${fixed(fastest.ms)} ms, the time of the fastest case (${fastest.id})\n"
+    out.push(std.text.join(lines, ""))
+    out.push("  ${mostly_startup(original.len() - lines.len())}\n")
+    out.push("note: the rest is the program's own work. This cannot predict whether a port would do it faster")
+    out
+}
+
+const ADVICE: str = "hint: record one very small input and one that takes much longer"
+
+fn mostly_startup(cases: u64) -> str { if cases == 1 { "1 case is mostly startup" } else { "$cases cases are mostly startup" } }
+
+struct Fastest { id: str, ms: f64 }
+
+/// A program's fastest case counts as its startup.
+fn startup(times: [Times]) -> Fastest {
+    let out = Fastest { id: times[0].id.clone(), ms: median(times[0].runs) }
+    for i in 1..times.len() {
+        let ms = median(times[i].runs)
+        if ms < out.ms { out = Fastest { id: times[i].id.clone(), ms } }
+    }
+    out
+}
+
+/// How many times longer the original took. Infinite when the port took no longer than its startup, and 0 for the original.
+fn ratio(original: f64, port: f64) -> f64 {
+    if original <= 0.0 { 0.0 } else if port <= 0.0 { std.f64.INFINITY } else { original / port }
+}
+
+fn compare(low: f64, high: f64) -> str {
+    if low == std.f64.INFINITY { return "port faster, but too close to its startup to say how much" }
+    if high == 0.0 { return "port slower, but the original is too close to its startup to say how much" }
+    if low > CLEAR { return "port ${range(low, high)} times faster" }
+    if high < 1.0 / CLEAR { return "port ${range(1.0 / high, if low == 0.0 { std.f64.INFINITY } else { 1.0 / low })} times slower" }
+    "no clear difference"
+}
+
+fn range(low: f64, high: f64) -> str {
+    if high.is_finite() { "${fixed(low)} to ${fixed(high)}" } else { "more than ${fixed(low)}" }
+}
+
+fn median(runs: [f64]) -> f64 {
+    let sorted = ascending(runs)
+    let half = sorted.len() / 2
+    if sorted.len() % 2 == 1 { sorted[half] } else { (sorted[half - 1] + sorted[half]) / 2.0 }
+}
+
+fn ascending(values: [f64]) -> Vec<f64> {
+    let out = values.to_vec()
+    out.sort_by { a, b => if a < b { std.Ordering.Less } else if a > b { std.Ordering.Greater } else { std.Ordering.Equal } }
+    out
+}
+
+/// One digit after the point, and never below zero, as the Node version writes it.
+fn fixed(value: f64) -> str {
+    let tenths = rounded((if value > 0.0 { value } else { 0.0 }) * 10.0)
+    "${tenths / 10}.${tenths % 10}"
+}
+
+fn rounded(value: f64) -> u64 { (value + 0.5).floor().to_u64() }

@@ -78,7 +78,7 @@ pub fn format_inputs(fuzzed: Fuzzed) -> str {
 
 fn input_line(input: Given) -> str { stringify(object([("args", input.args.clone()), ("stdin", input.stdin.clone())])) }
 
-fn copy_of(given: Given) -> Given { Given { args: given.args.clone(), stdin: given.stdin.clone() } }
+fn copy_of(given: Given) -> Given { Given { name: .None, args: given.args.clone(), stdin: given.stdin.clone() } }
 
 fn copy_result(result: CaseResult) -> CaseResult {
     let diffs: Vec<Diff> = []
@@ -86,7 +86,7 @@ fn copy_result(result: CaseResult) -> CaseResult {
         let d = result.diffs.view_of()[i]
         diffs.push(Diff { field: d.field.clone(), expected: d.expected.clone(), actual: d.actual.clone() })
     }
-    CaseResult { id: result.id.clone(), pass: result.pass, fault: result.fault.clone(), diffs }
+    CaseResult { id: result.id.clone(), name: result.name.clone(), pass: result.pass, fault: result.fault.clone(), diffs }
 }
 
 /// Leave out lines, then pieces, of stdin while the port still differs. Stops as soon as the port times out, because
@@ -107,7 +107,7 @@ fn shorten(move start: Difference, header: Header, cmd: [str], ignore_stderr: bo
                 tries += 1
                 let fewer = units.view_of()[..at].to_vec()
                 fewer.append_move(units.view_of()[std.num.min(at + size, units.len())..].to_vec())
-                let input = Given { args: found.input.args.clone(), stdin: encode(bytes_of(std.text.join(fewer, ""))) }
+                let input = Given { name: .None, args: found.input.args.clone(), stdin: encode(bytes_of(std.text.join(fewer, ""))) }
                 let again = record([copy_of(input)], header)?
                 let results = replay(again.trace, cmd, ignore_stderr)?
                 if count_failed(results) == 0 {
@@ -219,7 +219,7 @@ pub fn generate(cases: [Case], options: FuzzOptions) -> Vec<Made> {
             if options.change_args && m.below(2) == 0 { args = m.change_args(args) } else { stdin = m.change_stdin(stdin) }
         }
         let changed = if options.change_args { args_json(args) } else { cases[source].given.args.clone() }
-        let input = Given { args: changed, stdin: encode(bytes_of(stdin)) }
+        let input = Given { name: .None, args: changed, stdin: encode(bytes_of(stdin)) }
         if seen.insert(key_of(input)) { out.push(Made { input, source }) }
     }
     out

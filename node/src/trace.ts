@@ -2,7 +2,8 @@ import { isUtf8 } from "node:buffer";
 
 /** Text when the bytes are valid UTF-8, base64 otherwise. */
 export type Stream = string | { b64: string };
-export type Input = { args: string[]; stdin: Stream };
+/** `name` is for reports only. */
+export type Input = { name?: string; args: string[]; stdin: Stream };
 export type Output = { exit: number; stdout: Stream; stderr: Stream };
 export type Header = {
   type: "header";
@@ -34,9 +35,9 @@ export function decode(stream: Stream): Buffer {
 export function parseInputs(text: string, file: string): Input[] {
   const inputs = parseLines(text, file).map(({ at, value }) => {
     const input = isObject(value) ? { stdin: "", ...value } : value;
-    expect(isInput(input), at, '{"args":[...],"stdin":...}');
+    expect(isInput(input), at, '{"args":[...],"stdin":...} and an optional "name":"..."');
     // A dropped key would look recorded when it never was.
-    const extra = Object.keys(input).find((key) => key !== "args" && key !== "stdin");
+    const extra = Object.keys(input).find((key) => !["name", "args", "stdin"].includes(key));
     if (extra !== undefined) throw new UsageError(`${at}: unknown key "${extra}"`);
     return input;
   });
@@ -96,7 +97,8 @@ const isStream = (x: unknown): x is Stream =>
     // Buffer.from skips bad base64 instead of failing.
     Buffer.from(x.b64, "base64").toString("base64") === x.b64);
 
-const isInput = (x: unknown): x is Input => isObject(x) && isStrings(x.args) && isStream(x.stdin);
+const isInput = (x: unknown): x is Input => 
+  isObject(x) && (x.name === undefined || typeof x.name === "string") && isStrings(x.args) && isStream(x.stdin);
 
 const isHeader = (x: unknown): x is Header =>
   isObject(x) &&

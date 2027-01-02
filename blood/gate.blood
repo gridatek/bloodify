@@ -100,6 +100,8 @@ fn warn_exits(trace: Trace) needs { std.sys.Stdio } {
 fn read_held_out(file: str, port: str, trace: Trace) -> Vec<Given> needs { std.sys.Fs } fails { UsageError } {
     refuse_inside(file, port)?
     let inputs = parse_inputs(read_file(file)?, file)?
+    // A case name can say what the case tests, so gate never prints one from here.
+    for i in 0..inputs.len() { inputs[i].name = .None }
     refuse_recorded(inputs, trace)?
     inputs
 }

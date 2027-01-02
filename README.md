@@ -6,7 +6,7 @@ Port existing programs to the [Blood language](https://blood-lang.org) piece by 
 2. **Replay** the same inputs against the Blood port.
 3. **Gate** on any difference.
 
-Early preview: `doctor`, `record`, `replay`, `fuzz`, `check`, `gate` and `port` work, for command-line programs and for single functions of a Node app. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
+Early preview: `doctor`, `analyze`, `record`, `replay`, `worth-it`, `fuzz`, `check`, `gate` and `port` work, for command-line programs and for single functions of a Node app. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -53,6 +53,12 @@ bloodify gate trace.jsonl --port port --held-out held.jsonl
 
 None of these commands check file or network side effects.
 
+`replay` lists only the cases that fail, and `--json` lists all of them. To find a failing case faster, give it a name in the input file. Reports then show it after the case's number, as in `FAIL c2 "empty line"`:
+
+```jsonl
+{"name":"empty line","args":["--lower"],"stdin":"\n"}
+```
+
 [`examples/envcheck`](examples/envcheck) is a larger port that reads files. It compares the keys of `.env` and `.env.example`.
 
 [`examples/semsort`](examples/semsort) sorts version numbers. An agent ported it with the [skill](#let-an-agent-port-it).
@@ -94,7 +100,43 @@ It lists the inputs where the two differ. It first tries to shorten ten of them,
 
 A run where nothing differs says how many inputs matched, not that the port is correct. Run it in the folder where you ran `record`.
 
+## Compare the speed
+
+`replay --time` also times the original and the port, once the replay has passed:
+
+```sh
+bloodify replay trace.jsonl --time -- port/slug
+```
+
+```
+4 cases, 0 failed
+time, without startup (original 29.0 ms, port 2.6 ms):
+  c3: original 125.4 ms, port 7.5 ms: port 15.4 to 18.0 times faster
+  3 cases are mostly startup, not compared
+```
+
+- **The trace needs one very small input and one that takes much longer.** Each program's fastest case counts as its startup and is subtracted. A case is compared only when one of the programs takes at least twice its own startup.
+- **It runs the original 11 more times on each case**, so do not use it on a program that changes files you care about. Run it in the folder where you ran `record`.
+- **Do not trust one run.** The range leaves out the best and the worst of 10 runs, but the machine can slow down later. [How fast are the ports?](docs/speed.md) has examples.
+- **It never changes the exit code.** When there is nothing to compare, it says why. It does not work with `--json`.
+
+Before you port anything, `worth-it` times only the original and says how much of that is startup, also with 11 runs on each case:
+
+```sh
+bloodify worth-it trace.jsonl
+```
+
+It cannot predict how fast a port would be. When no case takes twice as long as the fastest one, it says that it cannot tell.
+
 ## Choose what to port
+
+`analyze` ranks the JavaScript, TypeScript and Python files of a project, and runs none of them:
+
+```sh
+bloodify analyze my-project
+```
+
+It lists first the files where it found nothing against a port, and puts those that read stdin or arguments on top. For the others it names what it found, such as network, time, random values or files, and the first line with it. It is a rough guide: a text search in each file alone, which does not understand the code or follow imports. It ends with what it did not read, such as tests, links and `node_modules`.
 
 [What to port first](docs/what-to-port.md) is one page on what makes a good candidate, and when porting is not worth it.
 
@@ -163,7 +205,7 @@ cd my-port && blood test
 
 It only works if the porting agent never sees those inputs, so keep the held-out file out of the agent's workspace and run `gate` yourself or in CI. `gate` refuses a held-out file inside the port folder, but it cannot tell what else the agent can read. In `examples/slug` the file sits next to the port only because it is an example.
 
-The report names the held-out cases that differ, not their values. To see those, `record` the held-out file and `replay` it against the port.
+The report gives the numbers of the held-out cases that differ, not their names or values. To see those, `record` the held-out file and `replay` it against the port.
 
 Run `gate` in the folder where you ran `record`, because it runs the original again. If the original no longer reproduces the trace, `gate` exits 2.
 
@@ -177,6 +219,8 @@ A trace holds the arguments, stdin and output of each case, but not the files th
 - **Turn off Git's line ending changes for test files**, or a CRLF file may turn into an LF one. In `.gitattributes`: `path/to/fixtures/** -text`.
 
 In the input file, leave out `stdin` when the program does not read it.
+
+To start such a port, copy [`templates/files`](templates/files) in place of [`templates/port`](#start-a-port). It reads text as Node does. Its `node_error.blood` turns Blood's errors into the names that Node has in `error.code`, such as `ENOENT`, with the numbers that Linux uses. Run `check` and `gate` with `--allow Fs`.
 
 ## Permissions
 

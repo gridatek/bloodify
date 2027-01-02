@@ -32,9 +32,9 @@ test "held-out cases that the trace has are refused, however they are written" {
 test "the report names what differs, not the values" {
     let secret = Diff { field: "stdout", expected: text("secret"), actual: text("") }
     let results = [
-        CaseResult { id: utf16("c1"), pass: true, fault: .None, diffs: [] },
-        CaseResult { id: utf16("c2"), pass: false, fault: .None, diffs: [secret] },
-        CaseResult { id: utf16("c3"), pass: false, fault: .Some("timed out after 5 ms"), diffs: [] },
+        CaseResult { id: utf16("c1"), name: .None, pass: true, fault: .None, diffs: [] },
+        CaseResult { id: utf16("c2"), name: .Some(utf16("secret")), pass: false, fault: .None, diffs: [secret] },
+        CaseResult { id: utf16("c3"), name: .None, pass: false, fault: .Some("timed out after 5 ms"), diffs: [] },
     ]
     assert without_contents(results) == "c2: different stdout\nc3: timed out after 5 ms"
 }

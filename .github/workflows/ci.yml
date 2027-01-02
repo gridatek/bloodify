@@ -76,6 +76,9 @@ jobs:
           (cd port && blood check && blood lint && blood test && blood build -o "$RUNNER_TEMP/envcheck")
           "$RUNNER_TEMP/bloodify" record --inputs in.jsonl --out trace.jsonl -- node envcheck.mjs
           "$RUNNER_TEMP/bloodify" replay trace.jsonl -- "$RUNNER_TEMP/envcheck"
+      - name: Lint the starter port for programs that read files
+        working-directory: templates/files
+        run: blood lint
       - name: Check the semsort port
         working-directory: examples/semsort
         run: |

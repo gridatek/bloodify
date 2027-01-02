@@ -1,0 +1,7 @@
+Package {
+    name: "port"
+    version: "0.1.0"
+    entry: "port.main"
+    // `.Fs` needs `--allow Fs` in `check` and `gate`. It allows writing files too, which this port must not do.
+    caps: [.Env, .Fs, .Stdio]
+}
