@@ -1,0 +1,25 @@
+namespace port
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } { run()? }
+
+/// The whole program. It is apart from `main` because a test helper may not call `main`.
+///
+/// Placeholder to replace: print the files named by the arguments, as text.
+pub fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let args = std.os.args()
+    if args.is_empty() {
+        std.sys.Stdio.eprintln("usage: port FILE...")
+        return 2
+    }
+    for path in args {
+        let bytes = try { std.sys.Fs.read(path)? } catch {
+            std.sys.IoError { kind, .. } => {
+                std.sys.Stdio.eprintln("port: cannot read $path: ${node_error(kind)}")
+                return 2
+            },
+        }
+        // Like Node's "utf8", this puts � in place of bytes that are not UTF-8. `read_text` would fail instead.
+        std.sys.Stdio.write_out(std.text.from_utf8_lossy(bytes))?
+    }
+    0
+}

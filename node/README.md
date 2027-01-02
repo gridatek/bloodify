@@ -14,7 +14,7 @@ It works on command-line programs, and on single functions of a Node app. This i
 npm install -g bloodify
 ```
 
-It needs Node 22.18 or newer, on Linux or macOS (untested). `doctor`, `check` and `gate` also need Blood 0.0.30 and Clang 16 or newer:
+It needs Node 22.18 or newer, on Linux or macOS (untested). `doctor`, `check`, `gate` and `port` also need Blood 0.0.30 and Clang 16 or newer:
 
 ```sh
 curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.30
@@ -22,7 +22,7 @@ export PATH="$HOME/.blood/bin:$PATH"
 bloodify doctor
 ```
 
-`record`, `replay` and `fuzz` work without them.
+`analyze`, `record`, `replay`, `worth-it` and `fuzz` work without them.
 
 ## Example
 
@@ -37,7 +37,9 @@ bloodify gate trace.jsonl --port port --held-out held.jsonl
 
 `gate` checks the port's permissions, runs its tests, builds it, replays the trace, then compares it with the original on inputs that are not in the trace. It does not check file or network side effects.
 
-While you write a port, `bloodify check trace.jsonl --port port` runs the same steps without the held-out inputs. `bloodify fuzz trace.jsonl -- <port cmd>` tries changed copies of the recorded inputs.
+While you write a port, `bloodify check trace.jsonl --port port` runs the same steps without the held-out inputs. `bloodify fuzz trace.jsonl -- <port cmd>` tries changed copies of the recorded inputs. `bloodify port trace.jsonl --port port -- <agent cmd>` runs a coding agent, which is not sandboxed and can cost money, until `check` passes.
+
+Not sure what to port? `bloodify analyze my-project` ranks its JavaScript, TypeScript and Python files. It is a rough guide.
 
 ## More
 

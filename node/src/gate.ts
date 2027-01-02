@@ -93,7 +93,8 @@ export function refuseChangedOriginal(trace: Trace, ignoreStderr: boolean): void
 
 function readHeldOut(file: string, port: string, trace: Trace): Input[] {
   refuseInside(file, port);
-  const inputs = parseInputs(readFileSync(file, "utf8"), file);
+  // A case name can say what the case tests, so gate never prints one from here.
+  const inputs = parseInputs(readFileSync(file, "utf8"), file).map(({ args, stdin }) => ({ args, stdin }));
   refuseRecorded(inputs, trace);
   return inputs;
 }
@@ -122,7 +123,7 @@ function refuseRecorded(inputs: Input[], trace: Trace): void {
 }
 
 /** Without this, a missing Clang would read as a bug in the port. */
-function refuseBrokenToolchain(): void {
+export function refuseBrokenToolchain(): void {
   const broken = doctor().filter((c) => c.status !== "ok");
   if (broken.length === 0) return;
   throw new UsageError(`the Blood toolchain itself fails bloodify doctor, so the port was not judged\n${formatChecks(broken)}`);

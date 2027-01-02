@@ -2,7 +2,7 @@ namespace bloodify
 
 const HEADER: str = r#"{"type":"header","v":1,"kind":"cli","cmd":["node","slug.mjs"],"env":{"TZ":"UTC"},"timeout_ms":10000}"#
 const CASE: str = r#"{"type":"case","id":"c1","args":["--lower"],"stdin":"Hi","out":{"exit":0,"stdout":"hi\n","stderr":{"b64":"/w=="}}}"#
-const EXPECTED: str = r#"in:2: expected {"args":[...],"stdin":...}"#
+const EXPECTED: str = r#"in:2: expected {"args":[...],"stdin":...} and an optional "name":"...""#
 
 fn input_error(content: str) -> str {
     try { let _ = parse_inputs(content, "in")?; "" } catch { UsageError { message } => message }
@@ -19,7 +19,7 @@ test "streams survive encoding byte for byte" {
 }
 
 test "a trace is read, and written back as documented" {
-    let content = "$HEADER\n$CASE\n"
+    let content = "$HEADER\n$CASE\n${CASE.replace("\"args\"", "\"name\":\"lower case\",\"args\"")}\n"
     let trace = parse_trace(content, "t")?
     assert trace.header.cmd == ["node", "slug.mjs"]
     assert trace.header.timeout_ms == 10000
@@ -58,7 +58,7 @@ test "bad inputs name the file and line" {
     let good = "{\"args\":[],\"stdin\":\"\"}\n"
     for (line, message) in [
         ("{", "in:2: not valid JSON"), ("null", EXPECTED), ("{}", EXPECTED), ("{\"stdin\":\"\"}", EXPECTED),
-        ("{\"args\":[],\"stdin\":null}", EXPECTED), ("{\"args\":[1],\"stdin\":\"\"}", EXPECTED),
+        ("{\"args\":[],\"stdin\":null}", EXPECTED), ("{\"name\":1,\"args\":[]}", EXPECTED), ("{\"args\":[1],\"stdin\":\"\"}", EXPECTED),
         ("{\"args\":[],\"stdin\":{\"b64\":\"%%\"}}", EXPECTED), ("{\"args\":[],\"stdin\":{\"b64\":\"YQ\"}}", EXPECTED),
         ("{\"args\":[],\"stdin\":\"\",\"env\":{}}", "in:2: unknown key \"env\""),
     ] {

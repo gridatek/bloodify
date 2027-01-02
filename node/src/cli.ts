@@ -2,22 +2,28 @@
 import { randomInt } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { analyze, formatAnalysis } from "./analyze.ts";
 import { doctor, formatChecks } from "./doctor.ts";
 import { formatFuzzed, formatInputs, fuzz } from "./fuzz.ts";
 import { gate, refuseChangedOriginal } from "./gate.ts";
 import { ALLOWABLE } from "./permissions.ts";
+import { port } from "./port.ts";
 import { record } from "./record.ts";
 import { formatResults, replay, summarize } from "./replay.ts";
+import { formatComparison, formatWorth, measure } from "./time.ts";
 import { formatTrace, parseInputs, parseTrace, UsageError } from "./trace.ts";
 import type { Trace } from "./trace.ts";
 
 const USAGE = `usage:
   bloodify doctor
+  bloodify analyze DIR
   bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
-  bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
+  bloodify replay trace.jsonl [--ignore stderr] [--json | --time] -- <port cmd>
+  bloodify worth-it trace.jsonl
   bloodify fuzz trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
   bloodify check trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
   bloodify gate trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
+  bloodify port trace.jsonl --port <blood pkg> [--rounds N] [--ignore stderr] [--allow CAP]... -- <agent cmd>
 
 exit codes: 0 pass, 1 mismatch or failed step, 2 usage error, broken toolchain or unusable original`;
 
@@ -28,15 +34,21 @@ function main([verb, ...rest]: string[]): number {
   switch (verb) {
     case "doctor":
       return runDoctor(rest);
+    case "analyze":
+      return runAnalyze(rest);
     case "record":
       return runRecord(rest);
     case "replay":
       return runReplay(rest);
+    case "worth-it":
+      return runWorthIt(rest);
     case "fuzz":
       return runFuzz(rest);
     case "check":
     case "gate":
       return runJudge(verb, rest);
+    case "port":
+      return runPort(rest);
     case "-h":
     case "--help":
       console.log(USAGE);
@@ -51,6 +63,13 @@ function runDoctor(argv: string[]): number {
   const checks = doctor();
   console.log(formatChecks(checks));
   return checks.every((c) => c.status === "ok") ? 0 : 2;
+}
+
+function runAnalyze(argv: string[]): number {
+  const [dir, ...extra] = parseArgs({ args: argv, allowPositionals: true, options: {} }).positionals;
+  if (dir === undefined || extra.length > 0) throw new UsageError("analyze needs exactly one folder");
+  console.log(formatAnalysis(analyze(dir)));
+  return 0;
 }
 
 function runRecord(argv: string[]): number {
@@ -93,14 +112,35 @@ function runReplay(argv: string[]): number {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { ignore: { type: "string" }, json: { type: "boolean", default: false } },
+    options: { ignore: { type: "string" }, json: { type: "boolean", default: false }, time: { type: "boolean", default: false } },
   });
   const ignoreStderr = ignoresStderr(values.ignore);
-  const results = replay(readTrace(positionals), cmd, { ignoreStderr });
+  if (values.json && values.time) throw new UsageError("--time does not work with --json");
+  const trace = readTrace(positionals);
+  const results = replay(trace, cmd, { ignoreStderr });
   const summary = summarize(results);
   console.log(values.json ? JSON.stringify(summary) : formatResults(results));
   if (!values.json && !summary.pass) console.log(CHANGED_FILES_HINT);
+  if (values.time) console.log(summary.pass ? compareTimes(trace, cmd, ignoreStderr) : "time: not compared, because the replay failed");
   return summary.pass ? 0 : 1;
+}
+
+/** The port has passed by now, so whatever goes wrong here only means that there are no times. */
+function compareTimes(trace: Trace, cmd: string[], ignoreStderr: boolean): string {
+  try {
+    const [original, port] = measure(trace, cmd, ignoreStderr);
+    return formatComparison(original!, port!);
+  } catch (err) {
+    if (!(err instanceof UsageError)) throw err;
+    return `time: not compared. ${err.message}`;
+  }
+}
+
+function runWorthIt(argv: string[]): number {
+  const { positionals } = parseArgs({ args: argv, allowPositionals: true, options: {} });
+  const [original] = measure(readTrace(positionals), undefined, false);
+  console.log(formatWorth(original!));
+  return 0;
 }
 
 function runFuzz(argv: string[]): number {
@@ -151,8 +191,7 @@ function runJudge(verb: "check" | "gate", argv: string[]): number {
       throw new UsageError(verb === "gate" ? "gate needs --port and --held-out" : "check needs --port");
     }
     const ignoreStderr = ignoresStderr(values.ignore);
-    const { allow } = values;
-    if (!allow.every((cap) => ALLOWABLE.includes(cap))) throw new UsageError(`--allow takes one of ${ALLOWABLE.join(", ")}`);
+    const allow = allowed(values.allow);
     const passed = gate({ trace: readTrace(positionals), port, heldOut, ignoreStderr, allow, print: console.log });
     console.log(`${verb} ${passed ? "passed" : "failed"}`);
     if (verb === "check" && passed) console.log("note: only gate tries held-out inputs");
@@ -160,6 +199,29 @@ function runJudge(verb: "check" | "gate", argv: string[]): number {
   } finally {
     console.log("note: file and network side effects are not checked");
   }
+}
+
+/** `check` in a loop with a coding agent. It has no option for held-out inputs, because the agent would learn from them. */
+function runPort(argv: string[]): number {
+  const [args, agent] = splitCommand(argv);
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      port: { type: "string" },
+      rounds: { type: "string", default: "5" },
+      ignore: { type: "string" },
+      allow: { type: "string", multiple: true, default: [] },
+    },
+  });
+  if (values.port === undefined) throw new UsageError("port needs --port");
+  const rounds = Number(values.rounds);
+  if (!Number.isSafeInteger(rounds) || rounds <= 0) throw new UsageError("--rounds must be a positive number");
+  const options = { port: values.port, rounds, agent, ignoreStderr: ignoresStderr(values.ignore), allow: allowed(values.allow) };
+  const passed = port({ trace: readTrace(positionals), file: positionals[0]!, ...options });
+  console.log(`port ${passed ? "passed" : "failed"}`);
+  if (passed) console.log("note: only gate tries held-out inputs\nnote: file and network side effects are not checked");
+  return passed ? 0 : 1;
 }
 
 function readTrace([file, ...extra]: string[]): Trace {
@@ -170,6 +232,11 @@ function readTrace([file, ...extra]: string[]): Trace {
 function ignoresStderr(ignore: string | undefined): boolean {
   if (ignore !== undefined && ignore !== "stderr") throw new UsageError("--ignore only takes stderr");
   return ignore === "stderr";
+}
+
+function allowed(allow: string[]): string[] {
+  if (!allow.every((cap) => ALLOWABLE.includes(cap))) throw new UsageError(`--allow takes one of ${ALLOWABLE.join(", ")}`);
+  return allow;
 }
 
 function splitCommand(argv: string[]): [args: string[], cmd: string[]] {

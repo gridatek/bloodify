@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
-  chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+  chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
+import { AGAINST, ASYNC, CODE, INPUT } from "../node/src/analyze.ts";
 
 // The Blood version must do exactly what the Node version does, down to the byte.
 const noBlood = spawnSync("blood", ["--version"]).error ? "blood is not installed" : false;
@@ -53,7 +54,7 @@ describe("the two versions", { skip: noBlood }, () => {
       { args: ["é 😀"], stdin: "日本\u2028\n" },
       '{"args":["half \\ud83d"],"stdin":"\\ude00 and \\ud83d\\ude00"}',
       { args: [], stdin: { b64: "/wD+" } },
-      { args: ["no stdin"] },
+      { args: ["no stdin"], name: "é\u2028\u0007 😀" },
       "  ",
       { args: ['\t"q"\\\u0001\u007f/'], stdin: "a\r\n" },
       '{ "stdin" : {"x":[1e21,0.50,-0,1e-7,null],"2":1,"1":true,"b64":"aA=="}, "args" : [ ] }',
@@ -67,7 +68,7 @@ describe("the two versions", { skip: noBlood }, () => {
     assert.equal(bytes("blood.jsonl"), bytes("node.jsonl"));
     for (const [name, version] of [["node.jsonl", BLOOD], ["blood.jsonl", NODE]] as const) {
       const r = bloodify(version, ["replay", name, ...ECHO]);
-      assert.deepEqual(r, { exit: 0, stdout: "ok   c1\nok   c2\nok   c3\nok   c4\nok   c5\nok   c6\n6 cases, 0 failed\n", stderr: "" });
+      assert.deepEqual(r, { exit: 0, stdout: "6 cases, 0 failed\n", stderr: "" });
     }
   });
 
@@ -80,7 +81,7 @@ describe("the two versions", { skip: noBlood }, () => {
       cases.push(differs("shorter", text, pad + "😀".repeat(11)), differs("longer", pad + "😀".repeat(11), text));
     }
     cases.push(differs("half", "😀", "😁"), differs("bytes", "😀", { b64: "/w==" }), differs("control", "\u0000\n\u2028", '"\\'));
-    write("differs.jsonl", header, ...cases, '{"type":"case","id":"\\ud800","args":[],"stdin":"","out":{"exit":1e0,"stdout":"\\ud800","stderr":""}}');
+    write("differs.jsonl", header, ...cases, '{"type":"case","id":"\\ud800","name":"\\ud800 é\\n","args":[],"stdin":"","out":{"exit":1e0,"stdout":"\\ud800","stderr":""}}');
     const report = same(["replay", "differs.jsonl", "--", "cat"]);
     assert.equal(report.exit, 1);
     // Node counts UTF-16 units, so the two halves of an emoji are two characters.
@@ -93,7 +94,7 @@ describe("the two versions", { skip: noBlood }, () => {
     for (const script of ["echo hi; sleep 30", "kill -TERM $$", "exit 101", "echo oops >&2"]) {
       for (const flags of [[], ["--json"], ["--ignore", "stderr"]]) same(["replay", "plain.jsonl", ...flags, "--", "sh", "-c", script]);
     }
-    write("two.jsonl", { args: ["a"], stdin: "" }, { args: ["b"], stdin: "" });
+    write("two.jsonl", { args: ["a"], stdin: "" }, '{"args":["b"],"name":"\\ud83d\\n\\u007f"}');
     for (const script of ["echo $$", "echo $$ >&2; echo $$", "exit 101", "kill -KILL $$"]) {
       assert.equal(same(["record", "--inputs", "two.jsonl", "--out", "never", "--", "sh", "-c", script]).exit, 1);
     }
@@ -105,6 +106,7 @@ describe("the two versions", { skip: noBlood }, () => {
     for (const args of [
       [], ["--help"], ["-h"], ["nope"], ["é😀"], ["record"], ["replay"], ["record", "--"], ["replay", "a", "--"],
       ["doctor", "--fast"], ["doctor", "x"], ["doctor", "-x"],
+      ["analyze"], ["analyze", "a", "b"], ["analyze", "--json", "."], ["analyze", ""], ["analyze", "none"], ["analyze", "one.jsonl"], ["analyze", "--", "-x"],
       record(), record("--"), record("--nope", "--", "true"), record("-x", "--", "true"), record("-xyz", "--", "true"),
       record("-é", "--", "true"), record("-😀", "--", "true"), record("extra", "--", "true"), record("-", "--", "true"),
       record("--env", "--", "true"), record("--env", "-A", "--", "true"), record("--env=", "--", "true"), record("--env=-A", "--", "true"),
@@ -116,6 +118,8 @@ describe("the two versions", { skip: noBlood }, () => {
       ["replay", "--", "cat"], ["replay", "plain.jsonl", "b", "--", "cat"], ["replay", "-v", "plain.jsonl", "--", "cat"],
       ["replay", "--nope", "plain.jsonl", "--", "cat"], ["replay", "plain.jsonl", "--json=1", "--", "cat"],
       ["replay", "plain.jsonl", "--ignore", "stdout", "--", "cat"], ["replay", "plain.jsonl", "--ignore", "x", "--ignore", "stderr", "--", "cat"],
+      ["replay", "plain.jsonl", "--time", "--json", "--", "cat"], ["replay", "plain.jsonl", "--time=1", "--", "cat"], ["replay", "plain.jsonl", "--time", "--", "false"],
+      ["worth-it"], ["worth-it", "plain.jsonl", "b"], ["worth-it", "plain.jsonl", "--json"], ["worth-it", "nowhere.jsonl"], ["worth-it", "--", "differs.jsonl"],
     ]) {
       same(args);
     }
@@ -199,6 +203,46 @@ describe("the two versions", { skip: noBlood }, () => {
     ]) assert.equal(same(args).exit, 2, args.join(" "));
   });
 
+  test("analyze a project alike", () => {
+    mkdirSync(join(cwd, "words"));
+    // One file for each word that either language looks for.
+    for (const [s, sign] of [...AGAINST, INPUT, CODE, ASYNC].entries()) {
+      for (const end of ["js", "py"] as const) {
+        for (const [w, word] of sign[end].entries()) {
+          const module = word.startsWith("import ") ? word.slice(7) : undefined;
+          const line = module === undefined ? word : end === "py" ? `from ${module}.x import y` : `require('node:${module}/x')`;
+          write(`words/${s}-${w}.${end}`, "", line);
+        }
+      }
+    }
+    const words = same(["analyze", "words"]);
+    const total = [...AGAINST, INPUT, CODE, ASYNC].reduce((sum, { js, py }) => sum + js.length + py.length, 0);
+    // A file with only `async` or `await` has no function, so it is left out.
+    assert.match(words.stdout, new RegExp(`\\n${total - ASYNC.js.length - ASYNC.py.length} JavaScript, .*\\nleft out: ${ASYNC.js.length + ASYNC.py.length} files`));
+
+    mkdirSync(join(cwd, "odd/sub/deep"), { recursive: true });
+    mkdirSync(join(cwd, "odd/.git"));
+    mkdirSync(join(cwd, "odd/locked"));
+    const odd = (name: string | Buffer, text: string) => writeFileSync(Buffer.concat([Buffer.from(join(cwd, "odd/")), Buffer.from(name)]), text, "latin1");
+    odd("bytes.js", "\xff\xfe function \xe9fetch( x\r\n\r\n\tfetch(y)\r\n");
+    odd("bom.js", "\xef\xbb\xbf// fetch(\nclass A {}");
+    odd("sub/deep/a.py", "import os, socket as s;x\nfrom\ttime import x\nimport time;\n#open(1)\nopen(0)");
+    odd("empty.py", "");
+    for (const name of ["é.ts", "😀.ts", "～.ts", "B.ts", "a.ts", "x.d.ts", "x.min.js", "conftest.py"]) odd(name, "a => b");
+    odd(Buffer.from([0xff, 0x2e, 0x6a, 0x73]), "a => b");
+    symlinkSync("sub", join(cwd, "odd/link"));
+    symlinkSync("odd", join(cwd, "odd-link"));
+    chmodSync(join(cwd, "odd/locked"), 0);
+    for (const dir of ["odd", "./odd/", "odd-link", join(cwd, "odd")]) {
+      const { stdout } = same(["analyze", dir]);
+      assert.match(stdout, /not read: 1 names that are not valid UTF-8/);
+      // Root can open every folder.
+      if (process.getuid?.() !== 0) assert.match(stdout, /\ncould not read: EACCES: permission denied, scandir '.*\/locked'\n$/);
+    }
+    chmodSync(join(cwd, "odd/locked"), 0o755);
+    for (const dir of ["node", "examples", "templates"]) same(["analyze", join(import.meta.dirname, "..", dir)]);
+  });
+
   test("print the same doctor report", () => {
     assert.equal(same(["doctor"]).exit, 0);
     assert.equal(same(["doctor"], { PATH: cwd }).exit, 2);
@@ -268,6 +312,29 @@ describe("the two versions", { skip: noBlood }, () => {
       assert.equal(r.exit, exit, name + r.stdout + r.stderr);
       assert.match(r.stdout, /note: file and network side effects are not checked\n$/);
       if (["fails-replay", "changed-original"].includes(name)) assert.equal(same(check(name)).exit, exit, name);
+    }
+  });
+
+  test("run an agent in the same way, and tell it the same", () => {
+    write("agent.sh", "cat >> tasks", "echo hi 😀; echo warn >&2", "[ -e loop/port ] && exit 3", "cp -r loop/ready loop/port");
+    const runs = [NODE, BLOOD].map((version) => {
+      rmSync(join(cwd, "loop"), { recursive: true, force: true });
+      rmSync(join(cwd, "tasks"), { force: true });
+      slug("loop", [["port/main.blood", "slug: empty result", "slug: 😀 nothing left"]]);
+      renameSync(join(cwd, "loop/port"), join(cwd, "loop/ready"));
+      const port = (...options: string[]) => bloodify(version, ["port", "loop/trace.jsonl", "--port", "loop/port", ...options, "--", "sh", "agent.sh"]);
+      const first = port();
+      // Now the package is there, and fails before the first round, then passes.
+      const second = port("--allow", "Net", "--allow", "Fs", "--rounds", "1");
+      return { ...first, tasks: bytes("tasks"), second, third: port("--ignore", "stderr") };
+    });
+    assert.deepEqual(runs[1], runs[0]);
+    assert.equal(runs[0]!.exit, 1);
+    assert.match(runs[0]!.stdout, /\nround 2 of 5\n.*\nwarn the agent exited 3\n[^]*\nstopped: the same failure came twice\nport failed\n$/);
+    assert.match(runs[0]!.tasks, /\nThe last check failed:\n\nFAIL replay of 7 cases: /);
+    assert.deepEqual([runs[0]!.second.exit, runs[0]!.third.exit], [1, 0]);
+    for (const args of [["port"], ["port", "--", "x"], ["port", "x", "--held-out", "y", "--port", "z", "--", "x"], ["port", "x", "--port", "y", "--rounds", "1.5", "--", "x"]]) {
+      assert.equal(same(args).exit, 2, args.join(" "));
     }
   });
 
