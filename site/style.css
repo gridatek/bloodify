@@ -44,7 +44,7 @@ h1 { margin-inline-start: -6px; font-size: var(--text-hero); line-height: .94; l
 h1 span { display: block; white-space: nowrap; }
 h1 span:not(:last-child) { color: var(--muted-foreground); }
 .start { display: flex; align-items: flex-end; justify-content: space-between; gap: 40px; margin-top: 64px; }
-.hero .lead { max-width: 520px; font-size: 26px; line-height: 1.4; letter-spacing: -.015em; color: inherit; text-wrap: balance; }
+.hero .lead { max-width: 560px; font-size: 26px; line-height: 1.4; letter-spacing: -.015em; color: inherit; text-wrap: balance; }
 .get { flex: none; display: grid; grid-template-columns: auto auto; align-items: center; gap: 16px 32px; }
 .box { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 56px; padding: 0 8px 0 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); font-size: 17px; }
 .box .copy { display: none; place-items: center; width: 44px; height: 44px; border-radius: 8px; color: var(--muted-foreground); }
@@ -178,6 +178,11 @@ h1 span:not(:last-child) { color: var(--muted-foreground); }
 .stages h3 { font-size: 48px; line-height: 1; letter-spacing: -.045em; }
 .stages p { font-size: 22px; line-height: 1.45; letter-spacing: -.01em; color: inherit; }
 
+/* the languages, Rust first */
+.from ul { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 32px; margin: 64px 0 40px; padding: 36px 0 40px; border-block: 1px solid var(--border); list-style: none; font-size: clamp(2.5rem, 1rem + 5.5vw, 6rem); font-weight: 500; line-height: 1.1; letter-spacing: -.055em; color: var(--muted-foreground); }
+.from li:first-child { color: var(--foreground); }
+.from > p { max-width: 600px; }
+
 /* the story */
 .story { display: grid; grid-template-columns: minmax(0, 1fr) 300px; align-items: center; gap: 120px; }
 .story h2 + p { max-width: 560px; margin-top: 36px; }
@@ -213,11 +218,11 @@ h1 span:not(:last-child) { color: var(--muted-foreground); }
 .notes > p { max-width: 560px; padding: 0; }
 .notes .go { font-size: 16px; }
 
-/* what it does not check, an early preview */
-.honest { display: grid; gap: 88px; }
-.honest > div, .needs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 40px; }
-.honest h2 { max-width: 480px; }
-.honest p { max-width: 540px; padding-top: 8px; }
+/* two titles of equal size, each with its text */
+.pairs { display: grid; gap: 88px; }
+.pairs > div, .needs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 40px; }
+.pairs h2 { max-width: 480px; }
+.pairs p { max-width: 540px; padding-top: 8px; }
 
 /* install */
 .install { padding-bottom: 160px; }
@@ -283,6 +288,9 @@ h1 span:not(:last-child) { color: var(--muted-foreground); }
   .stages h3 { align-self: end; font-size: 26px; letter-spacing: -.035em; }
   .stages p { align-self: start; font-size: 17px; letter-spacing: 0; color: var(--muted-foreground); }
 
+  .from br { display: none; }
+  .from ul { justify-content: flex-start; gap: 0 24px; margin: 40px 0 28px; padding: 24px 0 28px; }
+
   .story { grid-template-columns: minmax(0, 1fr); gap: 48px; }
   .story h2 + p { margin-top: 24px; }
   .halves { width: 210px; }
@@ -306,9 +314,9 @@ h1 span:not(:last-child) { color: var(--muted-foreground); }
   .ports tbody td:last-child { grid-area: 1 / 2; font-size: 17px; letter-spacing: 0; }
   .notes { gap: 16px; }
 
-  .honest { gap: 56px; }
-  .honest > div { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  .honest p { max-width: 560px; padding: 0; }
+  .pairs { gap: 56px; }
+  .pairs > div { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .pairs p { max-width: 560px; padding: 0; }
 
   .install { padding-bottom: 96px; }
   .command { gap: 16px; max-width: 480px; height: 56px; margin-block: 32px; padding: 0 8px 0 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); font-size: 16px; letter-spacing: 0; }

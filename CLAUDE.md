@@ -28,7 +28,7 @@ node/            the reference CLI, for Node: package.json, README.md for npm, b
 test/            tests that any version must pass: bin call-from-node cli fixed function gate port slug template. bloodify.ts picks the program they run.
                  versions.test.ts compares the Node and Blood versions. self/ has the inputs to gate one against the other.
                  typescript-app/ is for function.test.ts, and CI type-checks it
-examples/slug/   slug.mjs in.jsonl held.jsonl port/
+examples/slug/   slug.mjs in.jsonl held.jsonl port/, and originals/ with the same program in Rust, Python, Go and C, which languages.sh gates the port against
 examples/envcheck/  compares .env with .env.example: envcheck.mjs README.md in.jsonl fixtures/ port/, without held-out inputs
 examples/semsort/   sorts version numbers, ported by an agent with the skill: semsort.mjs README.md in.jsonl port/, without held-out inputs
 examples/vary/   one function of a web server: server.mjs append.mjs README.md original/ (someone else's code, keep its LICENSE) port/, without held-out inputs

@@ -3,13 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bloodify: port programs to Blood, checked at every step</title>
-<meta name="description" content="A free command-line tool that ports programs to the Blood language and checks every step against the original: record, replay, gate.">
+<title>Bloodify: port Rust, Node, Python, Go and C programs to Blood</title>
+<meta name="description" content="A free command-line tool that ports Rust, Node, Python, Go and C programs to the Blood language, with or without an AI agent, and checks every step against the original.">
 <meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#fbf9f5" media="(prefers-color-scheme: light)">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Same input. Same output. New blood.">
-<meta property="og:description" content="Port programs to Blood, and check every step against the original.">
+<meta property="og:description" content="Port your Rust, Node, Python, Go or C program to Blood, and check every step against the original.">
 <meta property="og:url" content="https://bloodify.dev/">
 <meta property="og:image" content="https://bloodify.dev/social.png">
 <meta property="og:image:width" content="1280">
@@ -48,7 +48,7 @@
   <section class="wrap hero">
     <h1><span>Same input.</span> <span>Same output.</span> <span>New blood.</span></h1>
     <div class="start">
-      <p class="lead">Port programs to Blood, and check every step against the original.</p>
+      <p class="lead">Port your Rust, Node, Python, Go or C program to Blood, and check every step against the original.</p>
       <div class="get">
         <div class="box">
           <code>npm install -g bloodify</code>
@@ -114,6 +114,20 @@
     </ol>
   </section>
 
+  <section class="wrap from">
+    <div class="intro">
+      <h2>From Rust.<br> Or from anything else.</h2>
+      <p>Bloodify runs your program from the outside, so its language does not matter. We wrote one small example in these five, and the same Blood port passed the gate against each.</p>
+    </div>
+    <ul><li>Rust</li><li>Node</li><li>Python</li><li>Go</li><li>C</li></ul>
+    <p>Coming from Rust? Blood checks ownership when it compiles too, with no lifetime annotations and no garbage collector.</p>
+  </section>
+
+  <section class="wrap pairs">
+    <div><h2>Let an agent port it.</h2><p>A coding agent such as Claude Code can write the Blood port. Bloodify shows it where the two differ, until every recorded case matches.</p></div>
+    <div><h2>Then don’t take its word.</h2><p>The gate tries inputs that the agent never saw. It also refuses a port that could run the original or read files, unless you allow it.</p></div>
+  </section>
+
   <section class="wrap story">
     <div>
       <h2>Bloodify is written in Blood, and checked against its own Node version.</h2>
@@ -147,7 +161,7 @@
     </div>
   </section>
 
-  <section class="wrap honest">
+  <section class="wrap pairs">
     <div><h2>What it does not check.</h2><p>Network requests, and files unless you ask. Bloodify compares the exit code, stdout and stderr, and the files in one folder if you name it. A port that sends a wrong request can still pass, and the gate says so on every run.</p></div>
     <div><h2>An early preview.</h2><p>Blood is pre-alpha, so a new Blood version can break Bloodify. This one is checked on Blood 0.0.30 and Linux. macOS is untested, and Windows is not supported.</p></div>
   </section>
