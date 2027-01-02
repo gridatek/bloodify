@@ -1,7 +1,7 @@
 namespace bloodify
 
 fn inside_error(file: str, folder: str) -> str needs { std.sys.Fs } {
-    try { refuse_inside(file, folder)?; "" } catch { UsageError { message } => message }
+    try { refuse_inside(file, folder, "the --port folder")?; "" } catch { UsageError { message } => message }
 }
 
 test "a held-out file inside the port folder is refused, through links too" {

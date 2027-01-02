@@ -1,21 +1,23 @@
-import { run } from "./run.ts";
+import { runner } from "./fixture.ts";
 import { decode } from "./trace.ts";
-import type { Output, Stream, Trace } from "./trace.ts";
+import type { Change, Output, Stream, Trace } from "./trace.ts";
 
 /** Blood programs exit 101 on a trap, which is always a bug in the port. */
 export const TRAP_EXIT = 101;
 
 export type Diff =
   | { field: "exit"; expected: number; actual: number }
-  | { field: "stdout" | "stderr"; expected: Stream; actual: Stream };
+  | { field: "stdout" | "stderr"; expected: Stream; actual: Stream }
+  /** Only the changes that are not the same in both. */
+  | { field: "files"; expected: Change[]; actual: Change[] };
 export type CaseResult = { id: string; name?: string; pass: boolean; fault?: string; diffs: Diff[] };
 export type ReplayOptions = { ignoreStderr?: boolean };
 
 export function replay(trace: Trace, cmd: string[], options: ReplayOptions = {}): CaseResult[] {
-  const { env, timeout_ms } = trace.header;
+  const run = runner(cmd, trace.header);
   return trace.cases.map((c) => {
     const named = c.name === undefined ? { id: c.id } : { id: c.id, name: c.name };
-    const actual = run(cmd, c, { env, timeout_ms });
+    const actual = run(c);
     if ("fault" in actual) return { ...named, pass: false, fault: actual.fault, diffs: [] };
     const diffs = diff(c.out, actual, options);
     if (actual.exit === TRAP_EXIT) {
@@ -36,8 +38,14 @@ export function diff(expected: Output, actual: Output, options: ReplayOptions = 
       diffs.push({ field, expected: expected[field], actual: actual[field] });
     }
   }
+  const [want, got] = [expected.files ?? [], actual.files ?? []];
+  const missing = want.filter((a) => !got.some((b) => same(a, b)));
+  const extra = got.filter((b) => !want.some((a) => same(a, b)));
+  if (missing.length + extra.length > 0) diffs.push({ field: "files", expected: missing, actual: extra });
   return diffs;
 }
+
+const same = (a: Change, b: Change) => a.path === b.path && a.kind === b.kind && decode(a.data ?? "").equals(decode(b.data ?? ""));
 
 export function summarize(results: CaseResult[]) {
   const failed = results.filter((r) => !r.pass).length;
@@ -60,11 +68,28 @@ export const formatResult = ({ fault, diffs }: CaseResult, name: string): string
 
 function formatDiff(d: Diff): string[] {
   if (d.field === "exit") return [`  exit: expected ${d.expected}, got ${d.actual}`];
-  const [expected, actual] = [show(d.expected), show(d.actual)];
+  if (d.field === "files") return formatFiles(d.expected, d.actual);
+  return formatStreams(d.field, d.expected, d.actual);
+}
+
+const DID = { file: "written", folder: "a folder", link: "a link", other: "a special file", gone: "deleted" };
+
+/** One difference for each path. The path is quoted, so that a line break in it cannot look like another result. */
+function formatFiles(expected: Change[], actual: Change[]): string[] {
+  return [...new Set([...expected, ...actual].map((c) => c.path))].flatMap((path) => {
+    const [want, got] = [expected, actual].map((all) => all.find((c) => c.path === path));
+    const name = `file ${JSON.stringify(path)}`;
+    if (want !== undefined && want.kind === got?.kind) return formatStreams(name, want.data ?? "", got.data ?? "");
+    return [`  ${name}: expected ${want ? DID[want.kind] : "no change"}, got ${got ? DID[got.kind] : "no change"}`];
+  });
+}
+
+function formatStreams(name: string, expectedStream: Stream, actualStream: Stream): string[] {
+  const [expected, actual] = [show(expectedStream), show(actualStream)];
   let at = 0;
   while (at < expected.length && expected[at] === actual[at]) at++;
   return [
-    `  ${d.field}: differs at character ${at}`,
+    `  ${name}: differs at character ${at}`,
     `    expected ${excerpt(expected, at)}`,
     `    got      ${excerpt(actual, at)}`,
   ];

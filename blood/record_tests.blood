@@ -7,7 +7,7 @@ fn inputs(words: [str]) -> Vec<Given> {
 }
 
 fn record_sh(words: [str], script: str, timeout_ms: u64) -> Recording
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted, UsageError } {
     record(inputs(words), Header { cmd: ["sh", "-c", script.clone(), "sh"], env: [("TZ", "UTC")], timeout_ms })?
 }

@@ -32,6 +32,7 @@ For any input, the port of a program must print the same stdout and stderr and e
 5. **Record**, in the folder where you will also run `check`:
    `bloodify record --inputs in.jsonl --out trace.jsonl -- <original command>`
    If the original uses the time or random values, first run the two `git` commands of step 6, then follow [Programs that use the time or random values](https://github.com/gridatek/bloodify/blob/v0.3.0/README.md#programs-that-use-the-time-or-random-values) with the files in `/tmp/bloodify-template/templates/fixed`.
+   If the original writes files, add `--fixture DIR`: each case then runs in a fresh copy of that folder, and the files are compared. File names in `args` are relative to it. Writes outside the copy are not caught, so tell the user about those.
    Read the recorded outputs, and add inputs for anything still untested.
    If the user wants an agent to do the rest unattended, stop here and give them this command, with what [Repeat until `check` passes](https://github.com/gridatek/bloodify/blob/v0.3.0/README.md#repeat-until-check-passes) says about the risks:
    `bloodify port trace.jsonl --port port -- <agent command>`

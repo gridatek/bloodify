@@ -3,18 +3,18 @@ namespace bloodify
 /// Blood programs exit 101 on a trap, which is always a bug in the port.
 pub const TRAP_EXIT: u8 = 101
 
-/// `field` is `exit`, `stdout` or `stderr`.
+/// `field` is `exit`, `stdout`, `stderr` or `files`, which holds only the changes that are not the same in both.
 pub struct Diff { field: str, expected: Json, actual: Json }
 pub struct CaseResult { id: Vec<u16>, name: Option<Vec<u16>>, pass: bool, fault: Option<str>, diffs: Vec<Diff> }
 
 pub fn replay(trace: Trace, cmd: [str], ignore_stderr: bool) -> Vec<CaseResult>
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted, UsageError } {
     let out: Vec<CaseResult> = []
+    let runner = runner(cmd, trace.header)?
     for i in 0..trace.cases.len() {
         let c = trace.cases.view_of()[i]
-        let options = RunOptions { timeout_ms: trace.header.timeout_ms, env: trace.header.env.clone() }
-        let ran = run(cmd, c.given.to_input(), options)?
+        let ran = runner.run(c.given.to_input())?
         out.push(judge(c, ran, ignore_stderr))
     }
     out
@@ -33,7 +33,7 @@ fn judge(c: Case, ran: Ran, ignore_stderr: bool) -> CaseResult {
 }
 
 pub fn output_of(code: u8, ran: Ran) -> Output {
-    Output { exit: code.to_f64(), stdout: encode(ran.stdout), stderr: encode(ran.stderr) }
+    Output { exit: code.to_f64(), stdout: encode(ran.stdout), stderr: encode(ran.stderr), files: ran.files.clone() }
 }
 
 pub fn diff(expected: Output, actual: Output, ignore_stderr: bool) -> Vec<Diff> {
@@ -47,8 +47,34 @@ pub fn diff(expected: Output, actual: Output, ignore_stderr: bool) -> Vec<Diff> 
     if !ignore_stderr && decode(expected.stderr) != decode(actual.stderr) {
         out.push(Diff { field: "stderr", expected: expected.stderr.clone(), actual: actual.stderr.clone() })
     }
+    let want = expected.files.clone() ?? []
+    let got = actual.files.clone() ?? []
+    let missing = without(want, got)
+    let extra = without(got, want)
+    if missing.len() + extra.len() > 0 {
+        out.push(Diff { field: "files", expected: .List { items: missing }, actual: .List { items: extra } })
+    }
     out
 }
+
+/// The changes in `from` that are not in `others`.
+fn without(from: [Json], others: [Json]) -> Vec<Json> {
+    let out: Vec<Json> = []
+    for i in 0..from.len() {
+        let found = false
+        for j in 0..others.len() { if is_same(from[i], others[j]) { found = true } }
+        if !found { out.push(from[i].clone()) }
+    }
+    out
+}
+
+fn is_same(a: Json, b: Json) -> bool {
+    units_of(a, "path") == units_of(b, "path") && units_of(a, "kind") == units_of(b, "kind") && decode(data_of(a)) == decode(data_of(b))
+}
+
+fn units_of(change: Json, name: str) -> Vec<u16> { if change.get(name) is .Some(.Text { units }) { units.clone() } else { [] } }
+
+fn data_of(change: Json) -> Json { if change.get("data") is .Some(data) { data.to_owned() } else { text("") } }
 
 pub fn count_failed(results: [CaseResult]) -> u64 {
     let out: u64 = 0
@@ -107,11 +133,52 @@ pub fn format_result(result: CaseResult, name: str) -> str {
 
 fn format_diff(d: Diff) -> str {
     if d.field == "exit" { return "  exit: expected ${stringify(d.expected)}, got ${stringify(d.actual)}\n" }
-    let expected = shown(d.expected)
-    let actual = shown(d.actual)
+    if d.field == "files" { format_files(d.expected, d.actual) } else { format_streams(d.field, d.expected, d.actual) }
+}
+
+/// One difference for each path. The path is quoted, so that a line break in it cannot look like another result.
+fn format_files(expected: Json, actual: Json) -> str {
+    let .List { items: want } = expected else { return "" }
+    let .List { items: got } = actual else { return "" }
+    let paths: Vec<Vec<u16>> = []
+    for i in 0..want.len() + got.len() {
+        let path = units_of(if i < want.len() { want[i] } else { got[i - want.len()] }, "path")
+        if !paths.contains(path) { paths.push(path) }
+    }
+    let out = ""
+    for path in paths {
+        let name = "file ${quote(path)}"
+        let a = change_at(want, path)
+        let b = change_at(got, path)
+        let did_a = did(a)
+        let did_b = did(b)
+        out.push(if did_a == did_b { format_streams(name, data_of(a), data_of(b)) } else { "  $name: expected $did_a, got $did_b\n" })
+    }
+    out
+}
+
+fn change_at(all: [Json], path: [u16]) -> Json {
+    for i in 0..all.len() { if units_of(all[i], "path") == path { return all[i].clone() } }
+    object([])
+}
+
+fn did(change: Json) -> str {
+    match utf8(units_of(change, "kind")) {
+        "file" => "written",
+        "folder" => "a folder",
+        "link" => "a link",
+        "other" => "a special file",
+        "gone" => "deleted",
+        _ => "no change",
+    }
+}
+
+fn format_streams(name: str, expected_stream: Json, actual_stream: Json) -> str {
+    let expected = shown(expected_stream)
+    let actual = shown(actual_stream)
     let at: u64 = 0
     while at < expected.len() && at < actual.len() && expected[at] == actual[at] { at += 1 }
-    "  ${d.field}: differs at character $at\n    expected ${excerpt(expected, at)}\n    got      ${excerpt(actual, at)}\n"
+    "  $name: differs at character $at\n    expected ${excerpt(expected, at)}\n    got      ${excerpt(actual, at)}\n"
 }
 
 fn shown(stream: Json) -> Vec<u16> {

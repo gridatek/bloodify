@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -97,6 +97,25 @@ test("replay --time and worth-it time the original, without changing the exit co
   assert.match(worth.stdout, /^2 cases, the original ran 10 times on each\nstartup takes at most [\d.]+ ms, the time of the fastest case \(c1\)\n {2}c2: 1\d\d\.\d ms, at most \d+% is startup\n/);
 });
 
+test("replay --time and worth-it start every run in a fresh copy of the fixture", () => {
+  mkdirSync(join(cwd, "timed"));
+  writeFileSync(join(cwd, "timed/log.txt"), "start\n");
+  writeFileSync(join(cwd, "log.txt"), "start\n");
+  // Exits 1 when it finds what an earlier run wrote, and then it has no times.
+  const script = '[ "$(cat log.txt)" = start ] && echo more >> log.txt && echo > new.txt';
+  const r = bloodify(["record", "--inputs", "in.jsonl", "--out", "timed.trace", "--fixture", "timed", "--", "sh", "-c", script]);
+  assert.equal(r.exit, 0, r.stderr);
+  const timed = bloodify(["replay", "timed.trace", "--time", "--", "sh", "-c", script]);
+  assert.equal(timed.exit, 0);
+  assert.match(timed.stdout, /\ntime(: not compared, every case is mostly startup \(original|, without startup)/);
+  const worth = bloodify(["worth-it", "timed.trace"]);
+  assert.deepEqual([worth.exit, worth.stderr], [0, ""]);
+  assert.deepEqual(readdirSync(join(cwd, "timed")), ["log.txt"]);
+  assert.equal(readFileSync(join(cwd, "timed/log.txt"), "utf8"), "start\n");
+  assert.equal(readFileSync(join(cwd, "log.txt"), "utf8"), "start\n");
+  assert.equal(existsSync(join(cwd, "new.txt")), false);
+});
+
 test("without a working original, replay --time has no times and worth-it exits 2", () => {
   writeFileSync(join(cwd, "version"), "old");
   assert.equal(recordTo("drift.jsonl", "--", "sh", "-c", "cat version").exit, 0);
@@ -136,6 +155,68 @@ test("record writes nothing when a case is unstable", () => {
   assert.equal(r.exit, 1);
   assert.match(r.stderr, /^c1: unstable stdout\nc2: unstable stdout\n2 cases rejected/);
   assert.equal(existsSync(join(cwd, "unstable.jsonl")), false);
+});
+
+test("with --fixture, every run starts in a fresh copy of the folder, and the files it leaves are compared", () => {
+  mkdirSync(join(cwd, "fixture/sub"), { recursive: true });
+  writeFileSync(join(cwd, "fixture/a.txt"), "one\n");
+  writeFileSync(join(cwd, "fixture/old.txt"), "old\n");
+  writeFileSync(join(cwd, "fixture/sub/b.txt"), "b\n");
+  writeFileSync(join(cwd, "write.mjs"), `import fs from "node:fs";
+if (process.argv[2] === "look") console.log(fs.readdirSync(".").join());
+else {
+  fs.appendFileSync("a.txt", "two\\n");
+  fs.writeFileSync("sub/b.txt", "b\\n");
+  fs.writeFileSync("new.bin", Buffer.from([255]));
+  fs.unlinkSync("old.txt");
+  fs.mkdirSync("dir");
+  fs.symlinkSync("a.txt", "link");
+}
+`);
+  writeFileSync(join(cwd, "writes.jsonl"), '{"args":["write"]}\n{"args":["look"]}\n');
+  const record = (...rest: string[]) => bloodify(["record", "--inputs", "writes.jsonl", "--out", "writes.trace", ...rest]);
+  // The command names write.mjs from this folder, not from the copy.
+  assert.deepEqual(record("--fixture", "fixture", "--", process.execPath, "write.mjs"), {
+    exit: 0,
+    stdout: "recorded 2 cases to writes.trace\nnote: writes outside the copy of fixture are not caught\n",
+    stderr: "",
+  });
+  const [header, write, look] = readFileSync(join(cwd, "writes.trace"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(header.fixture, "fixture");
+  assert.deepEqual(write.out.files, [
+    { path: "a.txt", kind: "file", data: "one\ntwo\n" },
+    { path: "dir", kind: "folder" },
+    { path: "link", kind: "link", data: "a.txt" },
+    { path: "new.bin", kind: "file", data: { b64: "/w==" } },
+    { path: "old.txt", kind: "gone" },
+  ]);
+  assert.deepEqual(look.out, { exit: 0, stdout: "a.txt,old.txt,sub\n", stderr: "", files: [] });
+  assert.equal(readFileSync(join(cwd, "fixture/a.txt"), "utf8"), "one\n");
+
+  const replay = (...cmd: string[]) => bloodify(["replay", "writes.trace", "--", ...cmd]);
+  assert.equal(replay(process.execPath, "write.mjs").exit, 0);
+  const bad = replay("sh", "-c", 'if [ "$1" = look ]; then echo a.txt,old.txt,sub; echo > extra; else echo six > a.txt; echo > link; mkdir dir; fi', "sh");
+  assert.equal(bad.exit, 1);
+  assert.ok(bad.stdout.includes(`FAIL c1
+  file "a.txt": differs at character 0
+    expected "one\\ntwo\\n"
+    got      "six\\n"
+  file "link": expected a link, got written
+  file "new.bin": expected written, got no change
+  file "old.txt": expected deleted, got no change
+FAIL c2
+  file "extra": expected no change, got written
+2 cases, 2 failed
+`), bad.stdout);
+
+  // No trace when the files differ between runs, or cannot be read.
+  assert.match(record("--fixture", "fixture", "--", "sh", "-c", "echo $$ > pid").stderr, /^c1: unstable files\n/);
+  writeFileSync(join(cwd, "bad-name.mjs"), 'import fs from "node:fs";\nfs.writeFileSync(Buffer.from([255]), "");\n');
+  assert.match(record("--fixture", "fixture", "--", process.execPath, "bad-name.mjs").stderr, /^c1: left files that cannot be read: a name is not UTF-8\n/);
+  // A write through a link could change a real file.
+  symlinkSync("../read.txt", join(cwd, "fixture/sub/out"));
+  const linked = record("--fixture", "fixture", "--", "true");
+  assert.deepEqual(linked, { exit: 2, stdout: "", stderr: "bloodify: fixture fixture: sub/out is a link or a special file, which cannot be copied safely\n" });
 });
 
 test("fuzz: 0 when nothing differs, 1 when something does, with the inputs in --out", () => {

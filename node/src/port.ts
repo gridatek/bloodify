@@ -92,7 +92,7 @@ Original command: ${JSON.stringify(trace.header.cmd)}
 Recorded runs of it, one per line: ${file}
 Folder for the Blood package: ${port}
 
-- Never change the original or the recorded runs, or the work stops. If the original has a bug, port the bug.
+${trace.header.fixture === undefined ? "" : `- Every run starts in a fresh copy of this folder, and the port must change the files there as the original does: ${trace.header.fixture}\n`}- Never change the original or the recorded runs, or the work stops. If the original has a bug, port the bug.
 - Never hard-code recorded outputs. Port the logic. The port will be tried on other inputs.
 - Never look for held-out inputs, and never run bloodify gate.
 - Nobody can answer questions while you work. Say at the end what is unclear.

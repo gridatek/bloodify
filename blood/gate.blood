@@ -71,7 +71,7 @@ fn judge_port(trace: Trace, options: GateOptions, given: Option<Vec<Given>>, pro
 
 /// A wrong folder or a changed original must not be blamed on the port.
 pub fn refuse_changed_original(trace: Trace, ignore_stderr: bool)
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted, UsageError } {
     let drift = replay(trace, trace.header.cmd, ignore_stderr)?
     if count_failed(drift) == 0 { return }
@@ -98,7 +98,8 @@ fn warn_exits(trace: Trace) needs { std.sys.Stdio } {
 }
 
 fn read_held_out(file: str, port: str, trace: Trace) -> Vec<Given> needs { std.sys.Fs } fails { UsageError } {
-    refuse_inside(file, port)?
+    refuse_inside(file, port, "the --port folder")?
+    if trace.header.fixture is .Some(fixture) { refuse_inside(file, fixture, "the fixture folder")? }
     let inputs = parse_inputs(read_file(file)?, file)?
     // A case name can say what the case tests, so gate never prints one from here.
     for i in 0..inputs.len() { inputs[i].name = .None }
@@ -107,12 +108,12 @@ fn read_held_out(file: str, port: str, trace: Trace) -> Vec<Given> needs { std.s
 }
 
 /// An agent that works in the port folder could read the held-out answers there.
-fn refuse_inside(file: str, folder: str) needs { std.sys.Fs } fails { UsageError } {
+fn refuse_inside(file: str, folder: str, name: str) needs { std.sys.Fs } fails { UsageError } {
     let root = real_path(folder)?
     // A link counts as inside when either the link or its target is.
     for place in [real_path(file)?, real_place(file)?] {
         if place == root || root == "/" || place.starts_with("$root/") {
-            fail UsageError { message: "--held-out $file is inside the --port folder, where the porting agent can read it" }
+            fail UsageError { message: "--held-out $file is inside $name, where the porting agent can read it" }
         }
     }
 }

@@ -12,6 +12,7 @@ Still an early preview, checked on Blood 0.0.30 only. Traces recorded with 0.1.0
 - `analyze` ranks the JavaScript, TypeScript and Python files of a project by what speaks against porting them. It is a rough guide from a text search.
 - `port` runs a coding agent of your choice and `check` in turns, until `check` passes or the agent gets stuck. The agent is not sandboxed.
 - Programs that use the time or random values: `templates/fixed` fixes both while recording a Node or Python program, and gives the port the same ones. See [how to use it](https://github.com/gridatek/bloodify/blob/v0.3.0/README.md#programs-that-use-the-time-or-random-values).
+- `record --fixture DIR` runs each case in a fresh copy of a folder and saves the files that the program changes there. Every command that reads the trace then uses fresh copies too, and `replay`, `fuzz`, `check`, `gate` and `port` compare the files. Writes outside the copy are not caught.
 - The skill uses `analyze` to suggest what to port, and knows what to do when `port` started the agent. Copy it again when you update.
 
 ## 0.2.0

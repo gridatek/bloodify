@@ -68,3 +68,20 @@ test "timing stops a program that hangs, and accepts one that leaves stdin unrea
         assert time(["sh", "-c", "exec >&- 2>&-; kill -KILL $$$$"], input, RunOptions { timeout_ms: LIMIT, env: [] })?.is_none()
     }
 }
+
+test "the time to copy the fixture does not count" {
+    provide { Programs } {
+        with_temp_dir("bloodify-test-") { dir =>
+            for i in 0..500u64 { write_file("$dir/$i", "x")? }
+            let out = Output { exit: 0.0, stdout: text(""), stderr: text(""), files: .Some([]) }
+            let given = Given { name: .None, args: .List { items: [] }, stdin: text("") }
+            let header = Header { cmd: ["true"], env: [], timeout_ms: LIMIT, fixture: .Some(dir.clone()) }
+            let start = std.sys.Clock.now()
+            let times = measure(Trace { header, cases: [Case { id: utf16("c1"), given, out }] }, .None, false)?
+            let all = (std.sys.Clock.now() - start).to_f64() / 1e6
+            let counted = 0.0
+            for ms in times[0][0].runs { counted += ms }
+            assert counted * 2.0 < all
+        }?
+    }
+}

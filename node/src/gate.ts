@@ -92,7 +92,8 @@ export function refuseChangedOriginal(trace: Trace, ignoreStderr: boolean): void
 }
 
 function readHeldOut(file: string, port: string, trace: Trace): Input[] {
-  refuseInside(file, port);
+  refuseInside(file, port, "the --port folder");
+  if (trace.header.fixture !== undefined) refuseInside(file, trace.header.fixture, "the fixture folder");
   // A case name can say what the case tests, so gate never prints one from here.
   const inputs = parseInputs(readFileSync(file, "utf8"), file).map(({ args, stdin }) => ({ args, stdin }));
   refuseRecorded(inputs, trace);
@@ -100,14 +101,14 @@ function readHeldOut(file: string, port: string, trace: Trace): Input[] {
 }
 
 /** An agent that works in the port folder could read the held-out answers there. */
-function refuseInside(file: string, folder: string): void {
+function refuseInside(file: string, folder: string, name: string): void {
   const root = realpathSync.native(folder);
   // A link counts as inside when either the link or its target is.
   const places = [realpathSync.native(file), join(realpathSync.native(dirname(file)), basename(file))];
   for (const place of places) {
     const path = relative(root, place);
     if (path !== ".." && !path.startsWith(`..${sep}`) && !isAbsolute(path)) {
-      throw new UsageError(`--held-out ${file} is inside the --port folder, where the porting agent can read it`);
+      throw new UsageError(`--held-out ${file} is inside ${name}, where the porting agent can read it`);
     }
   }
 }

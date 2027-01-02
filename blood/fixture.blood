@@ -1,0 +1,138 @@
+namespace bloodify
+
+/// What is at one path in a folder. `data` is a file's contents or where a link leads, and `mode` is for files only.
+struct Item { kind: str, data: Vec<u8>, mode: u32 }
+
+/// A command that is ready to run on one input at a time. `before` is what the fixture holds, when there is one.
+pub struct Runner { cmd: Vec<str>, env: Vec<(str, str)>, timeout_ms: u64, before: Option<Map<str, Item>> }
+
+pub fn runner(cmd: [str], header: Header) -> Runner needs { std.sys.Fs } fails { UsageError } {
+    let out = Runner { cmd: cmd.to_vec(), env: header.env.clone(), timeout_ms: header.timeout_ms, before: .None }
+    let .Some(fixture) = header.fixture.clone() else { return out }
+    let before = read_tree(fixture)?
+    for i in 0..before.len() {
+        let kind = before.values_view()[i].kind
+        // A write through a link could change a real file.
+        if kind == "link" || kind == "other" {
+            fail UsageError { message: "fixture $fixture: ${before.keys_view()[i]} is a link or a special file, which cannot be copied safely" }
+        }
+    }
+    for i in 0..cmd.len() { out.cmd[i] = place(cmd[i], i == 0, fixture)? }
+    out.before = .Some(before)
+    out
+}
+
+/// With a fixture, each run starts in a fresh copy of it, and the result says what changed there.
+pub fn Runner.run(runner: Runner, input: Input) -> Ran
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let .Some(before) = runner.before.view_of() else {
+        return run(runner.cmd, input, runner.options(""))?
+    }
+    with_temp_dir("bloodify-files-") { cwd =>
+        write_tree(before, cwd)?
+        let ran = run(runner.cmd, input, runner.options(cwd))?
+        if ran.ended is .Exit { .. } {
+            try { ran.files = .Some(changes(before, read_tree(cwd)?)) } catch {
+                UsageError { message } => {
+                    // Only the name of the error, because the rest holds the folder's random name.
+                    let why = message[..message.find(": ") ?? message.len()].clone()
+                    ran.ended = .Fault { why: "left files that cannot be read: $why" }
+                },
+            }
+        }
+        ran
+    }?
+}
+
+/// How long one run takes, without the time to make and remove its copy of the fixture.
+pub fn Runner.time(runner: Runner, input: Input) -> Option<Timed>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let .Some(before) = runner.before.view_of() else { return time(runner.cmd, input, runner.options(""))? }
+    with_temp_dir("bloodify-files-") { cwd =>
+        write_tree(before, cwd)?
+        time(runner.cmd, input, runner.options(cwd))?
+    }?
+}
+
+/// `cwd` is the copy of the fixture, or empty.
+fn Runner.options(runner: Runner, cwd: str) -> RunOptions {
+    let env = runner.env.clone()
+    // Some programs trust PWD, which would still name the real folder.
+    if cwd != "" { env.push(("PWD", cwd.clone())) }
+    RunOptions { timeout_ms: runner.timeout_ms, env, cwd: cwd.clone() }
+}
+
+/// The same file for a program that starts in the copy, as in `node slug.mjs`. A file in the fixture goes first.
+fn place(word: str, is_program: bool, fixture: str) -> str needs { std.sys.Fs } fails { UsageError } {
+    if word.starts_with("/") || (is_program && !word.contains("/")) || is_there(join_path(fixture, word)) { return word.clone() }
+    let is_file = try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(word))?.kind == .File } catch { std.sys.IoError { .. } => false }
+    if !is_file { return word.clone() }
+    std.path.OsPath.from_str(join_path(real_path(".")?, word)).normalize().to_str() ?? word.clone()
+}
+
+/// Folders come before what is in them.
+fn read_tree(root: str) -> Map<str, Item> needs { std.sys.Fs } fails { UsageError } {
+    let tree: Map<str, Item> = Map.new()
+    let folders: Vec<str> = [""]
+    while !folders.is_empty() {
+        let folder = folders.pop() ?? ""
+        let full = if folder == "" { root } else { join_path(root, folder) }
+        let listing = try { std.sys.Fs.list_lossless(full)? } catch {
+            std.sys.IoError { kind, .. } => fail UsageError { message: "${explain(kind)}, scandir '$full'" },
+        }
+        if !listing.invalid.is_empty() { fail UsageError { message: NOT_UTF8 } }
+        for entry in listing.entries {
+            let path = if folder == "" { entry.name.clone() } else { join_path(folder, entry.name) }
+            let item = read_item(join_path(root, path), entry.kind)?
+            if entry.kind == .Dir { folders.push(path.clone()) }
+            tree.insert(path, item)
+        }
+    }
+    tree
+}
+
+const NOT_UTF8: str = "a name is not UTF-8"
+
+fn read_item(path: str, kind: std.sys.FileKind) -> Item needs { std.sys.Fs } fails { UsageError } {
+    try {
+        match kind {
+            .File => Item { kind: "file", data: std.sys.Fs.read(path)?, mode: std.sys.Fs.stat(path)?.mode.to_u32() & 0o777 },
+            .Dir => Item { kind: "folder", data: [], mode: 0 },
+            .Symlink => Item { kind: "link", data: std.bytes.of_str(std.sys.Fs.read_link(path)?), mode: 0 },
+            .Other => Item { kind: "other", data: [], mode: 0 },
+        }
+    } catch {
+        std.sys.IoError { kind: .Invalid, .. } => fail UsageError { message: NOT_UTF8 },
+        e => fail UsageError { message: "${explain(e.kind)}, open '$path'" },
+    }
+}
+
+fn write_tree(tree: Map<str, Item>, root: str) needs { std.sys.Fs } fails { UsageError } {
+    for i in 0..tree.len() {
+        let path = join_path(root, tree.keys_view()[i])
+        let item = tree.values_view()[i]
+        if item.kind == "folder" { make_dir(path)? } else { write_file(path, item.data, item.mode)? }
+    }
+}
+
+/// What `after` has that `before` did not, in the order of the paths' bytes.
+fn changes(before: Map<str, Item>, after: Map<str, Item>) -> Vec<Json> {
+    let paths = after.keys()
+    for path in move before.keys() { if !after.contains(path) { paths.push(path) } }
+    paths.sort()
+    let out: Vec<Json> = []
+    for path in paths {
+        let entries: Vec<(str, Json)> = [("path", text(path))]
+        if after.get_view(path) is .Some(now) {
+            if before.get_view(path) is .Some(old) && old.kind == now.kind && old.data == now.data { continue }
+            entries.push(("kind", text(now.kind)))
+            if now.kind == "file" || now.kind == "link" { entries.push(("data", encode(now.data))) }
+        } else {
+            entries.push(("kind", text("gone")))
+        }
+        out.push(object(entries))
+    }
+    out
+}

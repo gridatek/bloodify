@@ -17,7 +17,7 @@ const TRIES: u64 = 60
 
 /// Compare the port with the original on inputs made from the recorded ones.
 pub fn fuzz(trace: Trace, cmd: [str], options: FuzzOptions) -> Fuzzed
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted, UsageError } {
     let made = generate(trace.cases, options)
     let inputs: Vec<Given> = []
@@ -92,7 +92,7 @@ fn copy_result(result: CaseResult) -> CaseResult {
 /// Leave out lines, then pieces, of stdin while the port still differs. Stops as soon as the port times out, because
 /// every further try could take as long.
 fn shorten(move start: Difference, header: Header, cmd: [str], ignore_stderr: bool) -> Difference
-    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals }
     fails { Interrupted, UsageError } {
     let found = move start
     if timed_out(found.result) { return found }
