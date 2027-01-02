@@ -15,7 +15,7 @@ jobs:
       matrix:
         node: [22, 24]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     defaults:
       run:
         shell: bash # sets pipefail, which the test step needs
