@@ -120,6 +120,13 @@ Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once.
 - **The same inputs.** 4,200 inputs from six seeds and option sets, with text, emoji, lone surrogates and bytes that are not UTF-8, were the same in both versions.
 - **The same report and `--out` file**, including how each input was shortened.
 
+## Checked for `analyze`
+
+Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once.
+
+- **The same report** for this repository, npm's own code and about 1,500 Python files.
+- **One difference:** a file whose name really contains `�` is ranked by Blood. Node cannot tell it from a name that is not valid UTF-8, so it counts it as not read.
+
 ## Done when
 
 - The shared tests pass against the Blood version in CI, with nothing skipped.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `analyze` ranks the JavaScript, TypeScript and Python files of a project by what speaks against porting them. It is a rough guide from a text search.
+
 ## 0.2.0
 
 Still an early preview, checked on Blood 0.0.30 only. Traces recorded with 0.1.0 still work.

@@ -6,7 +6,7 @@ Port existing programs to the [Blood language](https://blood-lang.org) piece by 
 2. **Replay** the same inputs against the Blood port.
 3. **Gate** on any difference.
 
-Early preview: `doctor`, `record`, `replay`, `fuzz`, `check` and `gate` work, for command-line programs and for single functions of a Node app. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
+Early preview: `doctor`, `analyze`, `record`, `replay`, `fuzz`, `check` and `gate` work, for command-line programs and for single functions of a Node app. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -95,6 +95,14 @@ It lists the inputs where the two differ. It first tries to shorten ten of them,
 A run where nothing differs says how many inputs matched, not that the port is correct. Run it in the folder where you ran `record`.
 
 ## Choose what to port
+
+`analyze` ranks the JavaScript, TypeScript and Python files of a project, and runs none of them:
+
+```sh
+bloodify analyze my-project
+```
+
+It lists first the files where it found nothing against a port, and puts those that read stdin or arguments on top. For the others it names what it found, such as network, time, random values or files, and the first line with it. It is a rough guide: a text search in each file alone, which does not understand the code or follow imports. It ends with what it did not read, such as tests, links and `node_modules`.
 
 [What to port first](docs/what-to-port.md) is one page on what makes a good candidate, and when porting is not worth it.
 
