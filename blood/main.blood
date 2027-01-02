@@ -7,7 +7,7 @@ const USAGE: str = r#"usage:
   bloodify fuzz trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
   bloodify check trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
   bloodify gate trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
-  bloodify port trace.jsonl --port <blood pkg> [--rounds N] -- <agent cmd>
+  bloodify port trace.jsonl --port <blood pkg> [--rounds N] [--ignore stderr] [--allow CAP]... -- <agent cmd>
 
 exit codes: 0 pass, 1 mismatch or failed step, 2 usage error, broken toolchain or unusable original"#
 
@@ -155,10 +155,7 @@ fn run_judge(verb: str, argv: [str]) -> u8
     let held_out = parsed.last("held-out")
     if verb == "gate" && held_out.is_none() { fail UsageError { message: needs_these } }
     let ignore_stderr = ignores_stderr(parsed)?
-    let allow = parsed.all("allow")
-    for cap in allow {
-        if !has(ALLOWABLE, cap) { fail UsageError { message: "--allow takes one of ${std.text.join(ALLOWABLE.to_vec(), ", ")}" } }
-    }
+    let allow = allowed(parsed)?
     let passed = gate(read_trace(parsed.positionals)?, GateOptions { port, held_out, ignore_stderr, allow })? == ""
     print(if passed { "$verb passed" } else { "$verb failed" })
     if passed && verb == "check" { print("note: only gate tries held-out inputs") }
@@ -170,14 +167,20 @@ fn run_port(argv: [str]) -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Signals, std.sys.Stdio }
     fails { Interrupted, UsageError } {
     let split = split_command(argv)?
-    let options: [Opt; 2] = [Opt { name: "port", takes_value: true }, Opt { name: "rounds", takes_value: true }]
+    let options: [Opt; 4] = [
+        Opt { name: "port", takes_value: true }, Opt { name: "rounds", takes_value: true },
+        Opt { name: "ignore", takes_value: true }, Opt { name: "allow", takes_value: true },
+    ]
     let parsed = parse_args(argv[..split], options, true)?
     let .Some(folder) = parsed.last("port") else { fail UsageError { message: "port needs --port" } }
     let .Some(rounds) = positive_integer(js_number(parsed.last("rounds").unwrap_or("5"))) else {
         fail UsageError { message: "--rounds must be a positive number" }
     }
+    let ignore_stderr = ignores_stderr(parsed)?
+    let allow = allowed(parsed)?
     let trace = read_trace(parsed.positionals)?
-    let passed = port(trace, PortOptions { file: parsed.positionals[0].clone(), port: folder, rounds, agent: argv[split + 1..].to_vec() })?
+    let file = parsed.positionals[0].clone()
+    let passed = port(trace, PortOptions { file, port: folder, rounds, agent: argv[split + 1..].to_vec(), ignore_stderr, allow })?
     print(if passed { "port passed" } else { "port failed" })
     if passed { print("note: only gate tries held-out inputs\nnote: file and network side effects are not checked") }
     if passed { 0 } else { 1 }
@@ -192,6 +195,14 @@ fn ignores_stderr(parsed: Parsed) -> bool fails { UsageError } {
     let .Some(stream) = parsed.last("ignore") else { return false }
     if stream != "stderr" { fail UsageError { message: "--ignore only takes stderr" } }
     true
+}
+
+fn allowed(parsed: Parsed) -> Vec<str> fails { UsageError } {
+    let allow = parsed.all("allow")
+    for cap in allow {
+        if !has(ALLOWABLE, cap) { fail UsageError { message: "--allow takes one of ${std.text.join(ALLOWABLE.to_vec(), ", ")}" } }
+    }
+    allow
 }
 
 /// Where the `--` before the command is.

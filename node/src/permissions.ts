@@ -10,7 +10,7 @@ import { decode, UsageError } from "./trace.ts";
 export const ALLOWABLE = ["Fs", "Net", "Process", "Db", "Ffi"];
 
 /** Host access that lets a port neither run another program nor reach files. */
-const HARMLESS = ["Env", "Stdio", "Tty", "Clock", "Random", "Scheduler"];
+export const HARMLESS = ["Env", "Stdio", "Tty", "Clock", "Random", "Scheduler"];
 
 type Member = { name: string; dir: string };
 type Blood = (cwd: string, ...args: string[]) => { json: any; fault: string };

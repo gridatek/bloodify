@@ -127,7 +127,8 @@ The agent command must read its task from stdin and work without asking you anyt
 - **Every round can cost money.** It stops after 5 rounds, or `--rounds N`, and when the same failure comes back. There is no time limit on a round.
 - **The agent sees recorded values.** It can read the trace, and the failures show parts of it.
 - **It stops when the agent changed the trace or the original**, with exit code 2, and does not undo the change. It compares the files named in the original's command, and runs the original on the trace again. A change elsewhere that no recorded case shows goes unnoticed.
-- **It has no `--allow` or `--ignore stderr`**, so it cannot finish a port that reads files. Use the skill and `check` for those.
+- **It takes the same `--allow` and `--ignore stderr` as `check`.** A port that reads files needs `--allow Fs`. The task tells the agent what you allow, and that only you can allow more. Review what the port does with it, as under [Permissions](#permissions).
+- **You can run it again.** When the port folder already has a package, it runs `check` first. If that passes, it does not start the agent. If not, the agent gets that failure in round 1.
 
 It never runs `gate`, so do that yourself afterwards. Exit codes: 0 when `check` passes, 1 when it gives up, 2 when it cannot go on.
 

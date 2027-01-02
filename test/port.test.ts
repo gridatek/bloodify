@@ -81,6 +81,36 @@ describe("port", { skip: noBlood, concurrency: 4 }, () => {
     }
   });
 
+  test("checks a port that is already there first, and starts the agent only when it fails", async () => {
+    const passes = await port(["true"], [], (dir) => cpSync(join(dir, "ready"), join(dir, "port"), { recursive: true }));
+    assert.deepEqual([passes.exit, passes.stderr, passes.tasks], [0, "", []]);
+    assert.match(passes.stdout, /^before round 1\n(ok .*\n){5}the port already passes, so the agent was not started\nport passed\n/);
+
+    const fails = await port(["cp ready/main.blood port/"], [], (dir) => {
+      cpSync(join(dir, "ready"), join(dir, "port"), { recursive: true });
+      writeFileSync(join(dir, "port/main.blood"), readFileSync(join(dir, "ready/main.blood"), "utf8").replace("empty result", "nothing left"));
+    });
+    assert.deepEqual([fails.exit, fails.tasks.length], [0, 1]);
+    assert.match(fails.tasks[0]!, /\nThe last check failed:\n\nFAIL replay of 7 cases: /);
+  });
+
+  test("passes --allow and --ignore stderr on to check, with its warnings, and tells the agent", async () => {
+    // Needs both: its caps have .Fs, and its message on stderr differs.
+    const needy = `${WRONG}; sed 's/caps: \\[/caps: [.Fs, /' ready/package.blood > port/package.blood`;
+    const refused = await port([needy], ["--rounds", "1"]);
+    assert.equal(refused.exit, 1);
+    assert.match(refused.stdout, /\nFAIL permissions: slug: caps has \.Fs\. .*--allow Fs\n/);
+    assert.match(refused.tasks[0]!, /The user also allows: nothing\./);
+    const onlyFs = await port([needy], ["--rounds", "1", "--allow", "Fs"]);
+    assert.equal(onlyFs.exit, 1);
+    assert.match(onlyFs.stdout, /\nFAIL replay of 7 cases/);
+    const allowed = await port([needy], ["--rounds", "1", "--allow", "Fs", "--ignore", "stderr"]);
+    assert.equal(allowed.exit, 0, allowed.stdout + allowed.stderr);
+    assert.match(allowed.stdout, /\nwarn --allow Fs: .*review it before you trust a pass\n/);
+    assert.match(allowed.stdout, /\nwarn the original exits 1 in .*c6.*: with --ignore stderr, a port that crashes there can pass\n/);
+    assert.match(allowed.tasks[0]!, /The user also allows: Fs\. Only the user can allow more\./);
+  });
+
   test("does not start the agent when the original has already changed", async () => {
     const r = await port(["true"], [], (dir) => writeFileSync(join(dir, "module.mjs"), ""));
     assert.deepEqual([r.exit, r.stdout, r.tasks], [2, "", []]);
@@ -93,6 +123,8 @@ describe("port", { skip: noBlood, concurrency: 4 }, () => {
       [[...start, "--held-out", "held.jsonl", "--", "true"], /Unknown option '--held-out'/],
       [[...start, "--rounds", "0", "--", "true"], /--rounds must be a positive number/],
       [["port", "trace.jsonl", "--", "true"], /port needs --port/],
+      [[...start, "--allow", "Stdio", "--", "true"], /--allow takes one of Fs, /],
+      [[...start, "--ignore", "stdout", "--", "true"], /--ignore only takes stderr/],
       [start, /missing -- <cmd>/],
       [[...start, "--", "bloodify-no-such-command"], /cannot run bloodify-no-such-command: ENOENT/],
     ] as const) {

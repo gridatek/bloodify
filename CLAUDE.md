@@ -49,7 +49,7 @@ bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
 bloodify fuzz   trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
 bloodify check  trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
 bloodify gate   trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
-bloodify port   trace.jsonl --port <blood pkg> [--rounds N] -- <agent cmd>
+bloodify port   trace.jsonl --port <blood pkg> [--rounds N] [--ignore stderr] [--allow CAP]... -- <agent cmd>
 ```
 
 Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 usage error, broken toolchain or unusable original.
@@ -72,6 +72,8 @@ Exit codes: 0 pass, 1 mismatch or a port that fails a `check` or `gate` step, 2 
 - `gate` output must say that file and network side effects are not checked.
 - `port` loops a coding agent on `check`: each round sends the task and the last failure on stdin. It exits 0 when `check` passes, and 1 after `--rounds` (5)
   or when a failure comes back. It never runs `gate` and has no held-out option, because the agent would learn the held-out cases.
+- When the port folder already has a package, `port` runs `check` first. A pass ends it without starting the agent, and a failure goes into round 1 and counts as seen.
+- `port` passes `--allow` and `--ignore stderr` on to `check`. The task says what is allowed, and that only the user can allow more.
 - `port` exits 2 when the agent changed the trace, a file named in the original's command, or what the original prints for a recorded case. It says that the agent
   is not sandboxed and costs money, and checks the toolchain and the original before the first round.
 - Keep held-out files out of the porting agent's workspace. What the agent can read, it can hard-code.

@@ -278,12 +278,17 @@ describe("the two versions", { skip: noBlood }, () => {
       rmSync(join(cwd, "tasks"), { force: true });
       slug("loop", [["port/main.blood", "slug: empty result", "slug: 😀 nothing left"]]);
       renameSync(join(cwd, "loop/port"), join(cwd, "loop/ready"));
-      return { ...bloodify(version, ["port", "loop/trace.jsonl", "--port", "loop/port", "--", "sh", "agent.sh"]), tasks: bytes("tasks") };
+      const port = (...options: string[]) => bloodify(version, ["port", "loop/trace.jsonl", "--port", "loop/port", ...options, "--", "sh", "agent.sh"]);
+      const first = port();
+      // Now the package is there, and fails before the first round, then passes.
+      const second = port("--allow", "Net", "--allow", "Fs", "--rounds", "1");
+      return { ...first, tasks: bytes("tasks"), second, third: port("--ignore", "stderr") };
     });
     assert.deepEqual(runs[1], runs[0]);
     assert.equal(runs[0]!.exit, 1);
     assert.match(runs[0]!.stdout, /\nround 2 of 5\n.*\nwarn the agent exited 3\n[^]*\nstopped: the same failure came twice\nport failed\n$/);
     assert.match(runs[0]!.tasks, /\nThe last check failed:\n\nFAIL replay of 7 cases: /);
+    assert.deepEqual([runs[0]!.second.exit, runs[0]!.third.exit], [1, 0]);
     for (const args of [["port"], ["port", "--", "x"], ["port", "x", "--held-out", "y", "--port", "z", "--", "x"], ["port", "x", "--port", "y", "--rounds", "1.5", "--", "x"]]) {
       assert.equal(same(args).exit, 2, args.join(" "));
     }

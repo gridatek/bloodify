@@ -1,12 +1,28 @@
 namespace bloodify
 
-test "the task has the failure only after the first round" {
+fn options(ignore_stderr: bool, allow: [str]) -> PortOptions {
+    PortOptions { file: "t.jsonl", port: "my port", rounds: 5, agent: [], ignore_stderr, allow: allow.to_vec() }
+}
+
+test "the task has the failure only when there is one" {
     let trace = recorded(Output { exit: 0.0, stdout: text(""), stderr: text("") }, 1)
-    let first = prompt(trace, "t.jsonl", "my port", "")
+    let first = prompt(trace, options(false, []), "")
     assert first.contains("one per line: t.jsonl\n")
     assert first.contains("package: my port\n")
     assert !first.contains("last check")
-    assert prompt(trace, "t.jsonl", "my port", "FAIL x") == "$first\nThe last check failed:\n\nFAIL x\n"
+    assert prompt(trace, options(false, []), "FAIL x") == "$first\nThe last check failed:\n\nFAIL x\n"
+}
+
+test "the task says what is allowed and what is compared" {
+    let trace = recorded(Output { exit: 0.0, stdout: text(""), stderr: text("") }, 1)
+    let strict = prompt(trace, options(false, []), "")
+    assert strict.contains("same stdout and stderr as")
+    assert strict.contains(".Scheduler. The user also allows: nothing. Only the user can allow more.")
+    assert strict.contains("with the folder. It runs")
+    let loose = prompt(trace, options(true, ["Fs", "Net"]), "")
+    assert loose.contains("same stdout as the original, and exit with the same code. Its stderr is not compared.\n")
+    assert loose.contains("The user also allows: Fs, Net. Only the user can allow more.")
+    assert loose.contains("with the folder, and --allow Fs --allow Net --ignore stderr. It runs")
 }
 
 test "only files have contents to watch" {
