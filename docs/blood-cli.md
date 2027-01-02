@@ -120,6 +120,13 @@ Run on 0.0.30, Linux x86-64. Added after the move, in both versions at once.
 - **The same inputs.** 4,200 inputs from six seeds and option sets, with text, emoji, lone surrogates and bytes that are not UTF-8, were the same in both versions.
 - **The same report and `--out` file**, including how each input was shortened.
 
+## Checked for `replay --time` and `worth-it`
+
+Added after the move, in both versions at once. Both unit tests hold the same times and the same reports.
+
+- **The times are close.** On 3 MB of text, slug's port came out 13 to 16 times faster with the Blood version and 15 to 18 times with the Node version, on the same machine within a minute.
+- **Ctrl-C waits while a large stdin is being passed on**, at most until the program has read it or runs out of time. Blood's `write_all` does not watch for signals.
+
 ## Done when
 
 - The shared tests pass against the Blood version in CI, with nothing skipped.

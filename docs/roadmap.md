@@ -71,8 +71,8 @@ Section 2 covered these with docs and the skill, or dropped them. They now becom
 |---|---|---|
 | Porting loop | Starts the coding agent you choose, runs `check`, gives the agent the failures, and repeats until `check` passes or a round limit is reached | Never runs `gate`, and never shows the agent held-out inputs |
 | `analyze` | Ranks what to port first in a project, with reasons | Says what it could not read |
-| `worth-it` | Runs a workload you give it and estimates the gain | Says so when it cannot tell |
-| Speed comparison | Times the original against the port, without startup | Never fails a port for being slow |
+| `worth-it` (done) | Times the original on a trace and says how much is startup. It predicts no gain | Says so when it cannot tell |
+| Speed comparison (done) | `replay --time` times the original against the port, without startup | Never fails a port for being slow |
 
 ### Step 2: time, random values and files
 

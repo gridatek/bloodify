@@ -5,6 +5,8 @@
 - A case can have a `"name"` in the input file, which reports show. Older traces still work.
 - `replay`, `check` and `gate` list only the cases that fail. `replay --json` still lists all of them.
 - A starter port for programs that read files, `templates/files`, with a table of Node's error names.
+- `replay --time` times the original against the port, without startup.
+- `worth-it` times the original and says how much of that is startup.
 
 ## 0.2.0
 

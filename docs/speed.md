@@ -1,6 +1,6 @@
 # How fast are the ports?
 
-On the large inputs in the table below, the three example ports were about 2 to 13 times faster than the originals. The number depends on the program, the input and how you measure, so time your own port on your own inputs. Bloodify has no command for this, because a general benchmark tool does it well.
+On the large inputs in the table below, the three example ports were about 2 to 13 times faster than the originals. The number depends on the program, the input and how you measure, so time your own port on your own inputs, with [`replay --time`](../README.md#compare-the-speed) or hyperfine.
 
 ## Small inputs mislead
 
@@ -30,7 +30,9 @@ Measured on 2027-01-01 with Blood 0.0.30, Node 22.24.0 and hyperfine 1.18.0, on 
 
 ## Time your own port
 
-Install [hyperfine](https://github.com/sharkdp/hyperfine). This times slug on a small and a large input:
+`bloodify replay trace.jsonl --time -- <port cmd>` needs a trace with one very small input and one large one. It works as under "Through pipes" above, with two changes that bring it closer to hyperfine: the output is thrown away, and it goes through all cases once before it starts again, so a machine that slows down meanwhile widens the range. Stdin still goes through a pipe.
+
+To check the result with a second tool, install [hyperfine](https://github.com/sharkdp/hyperfine). This times slug on a small and a large input:
 
 ```sh
 cd examples/slug

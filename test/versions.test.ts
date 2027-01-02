@@ -116,6 +116,8 @@ describe("the two versions", { skip: noBlood }, () => {
       ["replay", "--", "cat"], ["replay", "plain.jsonl", "b", "--", "cat"], ["replay", "-v", "plain.jsonl", "--", "cat"],
       ["replay", "--nope", "plain.jsonl", "--", "cat"], ["replay", "plain.jsonl", "--json=1", "--", "cat"],
       ["replay", "plain.jsonl", "--ignore", "stdout", "--", "cat"], ["replay", "plain.jsonl", "--ignore", "x", "--ignore", "stderr", "--", "cat"],
+      ["replay", "plain.jsonl", "--time", "--json", "--", "cat"], ["replay", "plain.jsonl", "--time=1", "--", "cat"], ["replay", "plain.jsonl", "--time", "--", "false"],
+      ["worth-it"], ["worth-it", "plain.jsonl", "b"], ["worth-it", "plain.jsonl", "--json"], ["worth-it", "nowhere.jsonl"], ["worth-it", "--", "differs.jsonl"],
     ]) {
       same(args);
     }

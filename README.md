@@ -6,7 +6,7 @@ Port existing programs to the [Blood language](https://blood-lang.org) piece by 
 2. **Replay** the same inputs against the Blood port.
 3. **Gate** on any difference.
 
-Early preview: `doctor`, `record`, `replay`, `fuzz`, `check` and `gate` work, for command-line programs and for single functions of a Node app. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
+Early preview: `doctor`, `record`, `replay`, `worth-it`, `fuzz`, `check` and `gate` work, for command-line programs and for single functions of a Node app. Blood is pre-alpha, so a new Blood version can break Bloodify. See the [changelog](CHANGELOG.md). The design is in [CLAUDE.md](CLAUDE.md). What comes next is in the [roadmap](docs/roadmap.md).
 
 ## Install
 
@@ -99,6 +99,34 @@ It lists the inputs where the two differ. It first tries to shorten ten of them,
 - **Some inputs are skipped:** the ones where the original is unstable, times out or exits 101. When most are, it exits 2 instead of passing.
 
 A run where nothing differs says how many inputs matched, not that the port is correct. Run it in the folder where you ran `record`.
+
+## Compare the speed
+
+`replay --time` also times the original and the port, once the replay has passed:
+
+```sh
+bloodify replay trace.jsonl --time -- port/slug
+```
+
+```
+4 cases, 0 failed
+time, without startup (original 29.0 ms, port 2.6 ms):
+  c3: original 125.4 ms, port 7.5 ms: port 15.4 to 18.0 times faster
+  3 cases are mostly startup, not compared
+```
+
+- **The trace needs one very small input and one that takes much longer.** Each program's fastest case counts as its startup and is subtracted. A case is compared only when one of the programs takes at least twice its own startup.
+- **It runs the original 11 more times on each case**, so do not use it on a program that changes files you care about. Run it in the folder where you ran `record`.
+- **Do not trust one run.** The range leaves out the best and the worst of 10 runs, but the machine can slow down later. [How fast are the ports?](docs/speed.md) has examples.
+- **It never changes the exit code.** When there is nothing to compare, it says why. It does not work with `--json`.
+
+Before you port anything, `worth-it` times only the original and says how much of that is startup, also with 11 runs on each case:
+
+```sh
+bloodify worth-it trace.jsonl
+```
+
+It cannot predict how fast a port would be. When no case takes twice as long as the fastest one, it says that it cannot tell.
 
 ## Choose what to port
 
