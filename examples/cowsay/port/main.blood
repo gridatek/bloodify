@@ -1,0 +1,156 @@
+namespace cowsay
+
+/// The variable that names the folder with the drawings, such as `node_modules/cowsay/cows`.
+const FOLDER: str = "COWSAY_COWS"
+
+/// Where the original ends with an error of its own, exit 1. Node's message and stack trace are not ported.
+struct Crash { why: str }
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } { run()? }
+
+/// The whole program. It is apart from `main` because a test helper may not call `main`.
+pub fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    try { cowsay()? } catch {
+        Crash { why } => {
+            std.sys.Stdio.eprintln("cowsay: $why")
+            return 1
+        },
+        // The original does something here, so this must not look like a result.
+        Unsupported { what } => {
+            std.sys.Stdio.eprintln("cowsay: not in this port: $what")
+            return 2
+        },
+        _ => ?,
+    }
+    0
+}
+
+fn cowsay() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Crash, Unsupported, std.sys.IoError } {
+    let Args { options, message } = parse(std.os.args())?
+    // The first one given wins.
+    for name in options.keys_view() {
+        if !is_on(options, name) { continue }
+        if name == "help" { fail Unsupported { what: "the help text" } }
+        if name == "version" {
+            std.sys.Stdio.write_out("1.6.0\n")?
+            return
+        }
+    }
+    if is_on(options, "l") {
+        list_cows()?
+        return
+    }
+    if message.is_empty() {
+        let input = utf16(std.text.from_utf8_lossy(std.sys.Stdio.read_all_bytes(std.u64.MAX)?))
+        if input.is_empty() { fail Unsupported { what: "the help text, which the original prints when there is no message" } }
+        if input[input.len() - 1] == '\n' { input.pop() ?? 0 }
+        if input.len() > 0 && input[input.len() - 1] == '\r' { input.pop() ?? 0 }
+        message.push(.Text(move input))
+    }
+    if is_on(options, "r") { fail Unsupported { what: "a random cow" } }
+    say(options, message)?
+}
+
+fn say(options: Map<str, Value>, message: [Value])
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { Crash, Unsupported, std.sys.IoError } {
+    let think = is_on(options, "think")
+    let file = read_cow(option(options, "f", "default"))?
+
+    let text = option(options, "text", "")
+    let units: Vec<u16> = []
+    if text is .Text { units: given } && !given.is_empty() {
+        units = given.clone()
+    } else if is_empty(text) {
+        for i in 0..message.len() {
+            if i > 0 { units.push(' ') }
+            units.append_copy(show(message[i]))
+        }
+    } else {
+        fail Crash { why: "--text needs one text" }
+    }
+
+    let wrap = if is_on(options, "n") { 0.0 } else {
+        match options.lookup("W") {
+            .None => 40.0,
+            .Some(.Number { value }) => value,
+            .Some(.Bool { .. }) => 0.0,
+            // Given twice, it is not a number. The original then prints one empty line.
+            _ => {
+                units = if clean_lines(units).is_empty() { [] } else { [10] }
+                40.0
+            },
+        }
+    }
+    let .Some(out) = balloon(units, wrap, think) else { fail Crash { why: "-W must be above 0" } }
+    let cow = draw(file, face(options)?, if think { "o" } else { "\\" })
+    if !cow.found {
+        // The original prints the cleaned file here, before it puts in the face.
+        std.sys.Stdio.eprintln("Cannot parse cow file\n ${to_text(clean_lines(file))}")
+    }
+    out.append_copy(cow.units)
+    std.sys.Stdio.write_out("${to_text(out)}\n")?
+}
+
+/// The first of the modes that is on, whatever the order of the arguments, or the eyes and tongue that were given.
+fn face(options: Map<str, Value>) -> Face fails { Crash, Unsupported } {
+    for (mode, eyes, tongue) in [
+        ("b", "==", "  "), ("d", "xx", "U "), ("g", "$$$$", "  "), ("p", "@@", "  "),
+        ("s", "**", "U "), ("t", "--", "  "), ("w", "OO", "  "), ("y", "..", "  "),
+    ] {
+        if is_on(options, mode) { return Face { eyes: utf16(eyes), tongue: utf16(tongue) } }
+    }
+    let .Text { units: eyes } = option(options, "e", "oo") else { fail Crash { why: "-e needs one text that is not a number" } }
+    let tongue = option(options, "T", "  ")
+    // JavaScript reads `$` in a list as the start of a pattern such as `$&`.
+    if tongue is .List { units } && find(units, "$$", 0) is .Some(_) { fail Unsupported { what: "-T given twice, with a $$" } }
+    Face { eyes, tongue: show(tongue) }
+}
+
+/// An option's value, or `fallback` for what JavaScript takes as missing: an empty text, 0 or false.
+fn option(options: Map<str, Value>, key: str, fallback: str) -> Value {
+    if options.get_view(key) is .Some(value) && !is_empty(value) { return value.to_owned() }
+    .Text(utf16(fallback))
+}
+
+fn is_empty(value: Value) -> bool {
+    match value {
+        .Text { units } => units.is_empty(),
+        .Number { value: number } => number == 0.0,
+        .Bool { value: on } => !on,
+        .List { .. } => false,
+    }
+}
+
+fn is_on(options: Map<str, Value>, key: str) -> bool {
+    if options.get_view(key) is .Some(.Bool { value }) { value } else { false }
+}
+
+/// A name is a drawing in the folder. Anything with a slash or a backslash is a path.
+fn read_cow(name: Value) -> Vec<u16> needs { std.sys.Env, std.sys.Fs } fails { Crash, Unsupported } {
+    let .Text { units } = name else { fail Crash { why: "-f needs one name that is not a number" } }
+    let path = to_text(units)
+    if !path.contains("/") && !path.contains("\\") { path = "${folder()?}/$path.cow" }
+    let bytes = try { std.sys.Fs.read(path)? } catch {
+        std.sys.IoError { .. } => fail Crash { why: "cannot read $path" },
+    }
+    // Like Node's "utf8", this puts � in place of bytes that are not UTF-8.
+    utf16(std.text.from_utf8_lossy(bytes))
+}
+
+fn folder() -> str needs { std.sys.Env } fails { Unsupported } {
+    let .Some(path) = std.sys.Env.var(FOLDER) else {
+        fail Unsupported { what: "the drawings. Set $FOLDER to the folder that has them" }
+    }
+    path
+}
+
+fn list_cows() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Crash, Unsupported, std.sys.IoError } {
+    let path = folder()?
+    let entries = try { std.sys.Fs.list(path)? } catch {
+        std.sys.IoError { .. } => fail Crash { why: "cannot list $path" },
+    }
+    let names: Vec<str> = []
+    for entry in entries { names.push(entry.name.strip_suffix(".cow") ?? entry.name.clone()) }
+    std.sys.Stdio.write_out("${std.text.join(names, "  ")}\n")?
+}

@@ -1,0 +1,443 @@
+{"name":"one word","args":["moo"]}
+{"name":"several words","args":["Hello","from","Blood"]}
+{"name":"text with spaces inside","args":["a  b "," c"]}
+{"name":"empty text","args":[""]}
+{"name":"only a space","args":[" "]}
+{"name":"line ends in the text","args":["one\ntwo\r\nthree\rfour\n\nsix"]}
+{"name":"text ends with a line end","args":["one\n"]}
+{"name":"tab","args":["a\tb\n\tc"]}
+{"name":"39, 40 and 41 characters","args":["xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\nyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\nzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"]}
+{"name":"long text is cut inside words","args":["The quick brown fox jumps over the lazy dog, and then it does the same thing once more."]}
+{"name":"three lines and more","args":["1\n22\n333\n4444"]}
+{"name":"text: accents","args":["Ça va, où ça ? Été"]}
+{"name":"text: combining accent","args":["été"]}
+{"name":"text: wide characters","args":["こんにちは世界\n안녕"]}
+{"name":"text: full width and half width","args":["ＡＢＣ ｱｲｳ"]}
+{"name":"text: emoji","args":["Hi 🐮!\n🇫🇷 👩‍👩‍👧"]}
+{"name":"text: emoji cut in two by the wrap","args":["🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮🐮"]}
+{"name":"text: line separators","args":["a b c"]}
+{"name":"text: byte order mark","args":["﻿moo ﻿"]}
+{"name":"text: control characters","args":["a\u0001bcd"]}
+{"name":"text: colors","args":["\u001b[31mred\u001b[0m and \u001b[1;32mgreen\u001b[0m\nplain"]}
+{"name":"text: window title","args":["\u001b]0;title\u0007shown\nlong enough"]}
+{"name":"text: dollars","args":["$eyes $thoughts $$ $& $1"]}
+{"name":"text: backslashes and quotes","args":["\\ \\\\ \" '"]}
+{"name":"words that look like numbers","args":["1.10","1e3","0x1F","-5",".5","5.","-0","007","0.50","1e21","12345678901234567890","0.0000001","1.5e-9"]}
+{"name":"words after -- are kept","args":["--","1.10","-b","--think","help"]}
+{"name":"-- in the middle","args":["a","--","-e"]}
+{"name":"a single dash","args":["-"]}
+{"name":"quotes around a word stay","args":["\"moo\""]}
+{"name":"the word help, not last","args":["help","me"]}
+{"name":"stdin: one line","args":[],"stdin":"moo\n"}
+{"name":"stdin: no line end","args":[],"stdin":"moo"}
+{"name":"stdin: several lines","args":[],"stdin":"one\ntwo\nthree\n"}
+{"name":"stdin: windows lines","args":[],"stdin":"one\r\ntwo\r\n"}
+{"name":"stdin: old mac lines","args":[],"stdin":"one\rtwo\r"}
+{"name":"stdin: only a line end","args":[],"stdin":"\n"}
+{"name":"stdin: two line ends","args":[],"stdin":"\n\n"}
+{"name":"stdin: blank lines at the end","args":[],"stdin":"moo\n\n\n"}
+{"name":"stdin: long line","args":[],"stdin":"The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. The quick brown fox jumps over the lazy dog. "}
+{"name":"stdin: tabs","args":[],"stdin":"a\tb\tc\n"}
+{"name":"stdin: number is not changed","args":[],"stdin":"1.10\n"}
+{"name":"stdin: looks like an option","args":[],"stdin":"-e xx\n"}
+{"name":"stdin: byte order mark","args":[],"stdin":"﻿moo\n"}
+{"name":"stdin: wide characters","args":[],"stdin":"世界 こんにちは\nmoo\n"}
+{"name":"stdin: emoji","args":[],"stdin":"🐮 moo 🥛\n"}
+{"name":"stdin: colors","args":[],"stdin":"\u001b[1;31mred\u001b[0m\n\u001b]0;t\u0007moo\n"}
+{"name":"stdin: spaces","args":[],"stdin":"  moo  \n"}
+{"name":"stdin: dollars","args":[],"stdin":"$eyes $tongue\n"}
+{"name":"stdin: not UTF-8","args":[],"stdin":{"b64":"YWL/Y+KCZArwn5A="}}
+{"name":"stdin: a NUL byte","args":[],"stdin":"a\u0000b\n"}
+{"name":"stdin is ignored when there is a text","args":["text"],"stdin":"stdin\n"}
+{"name":"stdin with -n","args":["-n"],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"stdin with -W 10","args":["-W","10"],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"stdin with -W 1","args":["-W","1"],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"stdin with -W 2.5","args":["-W","2.5"],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"stdin with --think","args":["--think"],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"stdin with -f tux","args":["-f","tux"],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"stdin with -e and -T","args":["-e","^^","-T","U "],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"stdin with -d","args":["-d"],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"stdin with --think -g -W 15","args":["--think","-g","-W","15"],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"stdin with a path","args":["-f","./fixtures/fish.txt"],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"stdin with every line wrapped, and -y","args":["-y","-W","7"],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"stdin with -n and --think","args":["-n","--think","-s"],"stdin":"The cow jumped\tover the moon,\nand came back 🌙 世界.\n"}
+{"name":"eyes: two characters","args":["-e","^^","moo"]}
+{"name":"eyes in another drawing: two characters","args":["-e","^^","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: one character","args":["-e","o","moo"]}
+{"name":"eyes in another drawing: one character","args":["-e","o","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: four characters","args":["-e","abcd","moo"]}
+{"name":"eyes in another drawing: four characters","args":["-e","abcd","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: empty is the default","args":["-e","","moo"]}
+{"name":"eyes in another drawing: empty is the default","args":["-e","","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: dollars","args":["-e","$$","moo"]}
+{"name":"eyes in another drawing: dollars","args":["-e","$$","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: dollar and letter","args":["-e","$x","moo"]}
+{"name":"eyes in another drawing: dollar and letter","args":["-e","$x","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: emoji","args":["-e","🐮","moo"]}
+{"name":"eyes in another drawing: emoji","args":["-e","🐮","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: name of a variable","args":["-e","$tongue","moo"]}
+{"name":"eyes in another drawing: name of a variable","args":["-e","$tongue","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: 0 is the default","args":["-e","0","moo"]}
+{"name":"eyes in another drawing: 0 is the default","args":["-e","0","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: quoted","args":["-e","'^^'","moo"]}
+{"name":"eyes in another drawing: quoted","args":["-e","'^^'","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: a dash","args":["-e","-","moo"]}
+{"name":"eyes in another drawing: a dash","args":["-e","-","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: joined with =","args":["-e=@@","moo"]}
+{"name":"eyes in another drawing: joined with =","args":["-e=@@","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: joined with a symbol","args":["-e^^","moo"]}
+{"name":"eyes in another drawing: joined with a symbol","args":["-e^^","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: two dashes","args":["--e","xo","moo"]}
+{"name":"eyes in another drawing: two dashes","args":["--e","xo","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: two dashes and =","args":["--e=xo","moo"]}
+{"name":"eyes in another drawing: two dashes and =","args":["--e=xo","-f","./fixtures/fish.txt","moo"]}
+{"name":"eyes: backslash","args":["-e","\\\\","moo"]}
+{"name":"eyes in another drawing: backslash","args":["-e","\\\\","-f","./fixtures/fish.txt","moo"]}
+{"name":"tongue: U","args":["-T","U ","moo"]}
+{"name":"tongue in another drawing: U","args":["-T","U ","-f","./fixtures/fish.txt","moo"]}
+{"name":"tongue: one character","args":["-T","U","moo"]}
+{"name":"tongue in another drawing: one character","args":["-T","U","-f","./fixtures/fish.txt","moo"]}
+{"name":"tongue: empty is the default","args":["-T","","moo"]}
+{"name":"tongue in another drawing: empty is the default","args":["-T","","-f","./fixtures/fish.txt","moo"]}
+{"name":"tongue: number","args":["-T","10","moo"]}
+{"name":"tongue in another drawing: number","args":["-T","10","-f","./fixtures/fish.txt","moo"]}
+{"name":"tongue: dollars","args":["-T","$$","moo"]}
+{"name":"tongue in another drawing: dollars","args":["-T","$$","-f","./fixtures/fish.txt","moo"]}
+{"name":"tongue: name of a variable","args":["-T","$eye","moo"]}
+{"name":"tongue in another drawing: name of a variable","args":["-T","$eye","-f","./fixtures/fish.txt","moo"]}
+{"name":"tongue: long","args":["-T","tongue","moo"]}
+{"name":"tongue in another drawing: long","args":["-T","tongue","-f","./fixtures/fish.txt","moo"]}
+{"name":"tongue: given twice","args":["-T","a","-T","b","moo"]}
+{"name":"tongue in another drawing: given twice","args":["-T","a","-T","b","-f","./fixtures/fish.txt","moo"]}
+{"name":"-W 10","args":["-W","10","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W 20","args":["-W","20","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W 1","args":["-W","1","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W 1000","args":["-W","1000","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W 0","args":["-W","0","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W 2.5","args":["-W","2.5","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W 0.5","args":["-W","0.5","moo"]}
+{"name":"-W 1e1","args":["-W","1e1","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W 0x10","args":["-W","0x10","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W abc","args":["-W","abc","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W empty","args":["-W","","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W Infinity","args":["-W","Infinity","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W 007","args":["-W","007","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W joined","args":["-W15","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W=15","args":["-W=15","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"--W=15","args":["--W=15","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W without a number","args":["-W","-b","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W given twice","args":["-W","10","-W","20","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-W below 0 with an empty text","args":["-W","-3",""]}
+{"name":"-W wider than the lines","args":["-W","10","short\nThe quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-n","args":["-n","The quick brown fox jumps over the lazy dog, twice a day. The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-n and -W","args":["-n","-W","10","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"-n with lines","args":["-n","one\ntwo\n"]}
+{"name":"--no-n","args":["--no-n","The quick brown fox jumps over the lazy dog, twice a day.The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"mode: borg","args":["-b","moo"]}
+{"name":"mode: borg, thinking","args":["--think","-b","moo"]}
+{"name":"mode: borg, in another drawing","args":["-b","-f","./fixtures/fish.txt","moo"]}
+{"name":"mode: dead","args":["-d","moo"]}
+{"name":"mode: dead, thinking","args":["--think","-d","moo"]}
+{"name":"mode: dead, in another drawing","args":["-d","-f","./fixtures/fish.txt","moo"]}
+{"name":"mode: greedy","args":["-g","moo"]}
+{"name":"mode: greedy, thinking","args":["--think","-g","moo"]}
+{"name":"mode: greedy, in another drawing","args":["-g","-f","./fixtures/fish.txt","moo"]}
+{"name":"mode: paranoia","args":["-p","moo"]}
+{"name":"mode: paranoia, thinking","args":["--think","-p","moo"]}
+{"name":"mode: paranoia, in another drawing","args":["-p","-f","./fixtures/fish.txt","moo"]}
+{"name":"mode: stoned","args":["-s","moo"]}
+{"name":"mode: stoned, thinking","args":["--think","-s","moo"]}
+{"name":"mode: stoned, in another drawing","args":["-s","-f","./fixtures/fish.txt","moo"]}
+{"name":"mode: tired","args":["-t","moo"]}
+{"name":"mode: tired, thinking","args":["--think","-t","moo"]}
+{"name":"mode: tired, in another drawing","args":["-t","-f","./fixtures/fish.txt","moo"]}
+{"name":"mode: wired","args":["-w","moo"]}
+{"name":"mode: wired, thinking","args":["--think","-w","moo"]}
+{"name":"mode: wired, in another drawing","args":["-w","-f","./fixtures/fish.txt","moo"]}
+{"name":"mode: youthful","args":["-y","moo"]}
+{"name":"mode: youthful, thinking","args":["--think","-y","moo"]}
+{"name":"mode: youthful, in another drawing","args":["-y","-f","./fixtures/fish.txt","moo"]}
+{"name":"the first mode in cowsay's order wins","args":["-y","-d","moo"]}
+{"name":"modes in one group","args":["-wt","moo"]}
+{"name":"a mode wins over -e and -T","args":["-e","ab","-T","cd","-s","moo"]}
+{"name":"a mode turned off","args":["-b","false","moo"]}
+{"name":"a mode set to true","args":["--b=true","moo"]}
+{"name":"--no-b after -b","args":["-b","--no-b","moo"]}
+{"name":"-e with no value in a group","args":["-eb","moo"]}
+{"name":"--think","args":["--think","moo"]}
+{"name":"--think with lines","args":["--think","one\ntwo\nthree"]}
+{"name":"--think after the text","args":["moo","--think"]}
+{"name":"--think=false","args":["--think=false","moo"]}
+{"name":"--no-think","args":["--no-think","moo"]}
+{"name":"--think false","args":["--think","false","moo"]}
+{"name":"options after the text","args":["moo","-e","xx"]}
+{"name":"group with -W","args":["-nW","5","moo moo"]}
+{"name":"-n5 turns -n off","args":["-n5","The quick brown fox jumps over the lazy dog, twice a day."]}
+{"name":"unknown option takes the next word","args":["--color","red","moo"]}
+{"name":"unknown option with =","args":["--color=red","moo"]}
+{"name":"unknown short option","args":["-x","y","moo"]}
+{"name":"--text","args":["--text","hidden option","ignored"]}
+{"name":"-l lists the drawings","args":["-l"]}
+{"name":"--version","args":["--version"]}
+{"name":"path: fish","args":["-f","./fixtures/fish.txt","moo"]}
+{"name":"path: fish, thinking, with eyes and tongue","args":["-f","./fixtures/fish.txt","--think","-e","ab","-T","U ","moo"]}
+{"name":"path: snail","args":["-f","./fixtures/snail.txt","moo"]}
+{"name":"path: snail, thinking, with eyes and tongue","args":["-f","./fixtures/snail.txt","--think","-e","ab","-T","U ","moo"]}
+{"name":"path: unclosed","args":["-f","./fixtures/unclosed.txt","moo"]}
+{"name":"path: unclosed, thinking, with eyes and tongue","args":["-f","./fixtures/unclosed.txt","--think","-e","ab","-T","U ","moo"]}
+{"name":"path: windows","args":["-f","./fixtures/windows.txt","moo"]}
+{"name":"path: windows, thinking, with eyes and tongue","args":["-f","./fixtures/windows.txt","--think","-e","ab","-T","U ","moo"]}
+{"name":"path: bytes","args":["-f","./fixtures/bytes.txt","moo"]}
+{"name":"path: bytes, thinking, with eyes and tongue","args":["-f","./fixtures/bytes.txt","--think","-e","ab","-T","U ","moo"]}
+{"name":"path: two-ends","args":["-f","./fixtures/two-ends.txt","moo"]}
+{"name":"path: two-ends, thinking, with eyes and tongue","args":["-f","./fixtures/two-ends.txt","--think","-e","ab","-T","U ","moo"]}
+{"name":"path: a drawing of cowsay","args":["-f","./node_modules/cowsay/cows/tux.cow","moo"]}
+{"name":"path: without ./","args":["-f","node_modules/cowsay/cows/tux.cow","moo"]}
+{"name":"-f empty is the default","args":["-f","","moo"]}
+{"name":"-f without a name","args":["-f","-b","moo"]}
+{"name":"-f joined with =","args":["--f=tux","moo"]}
+{"name":"drawing: C3PO","args":["-f","C3PO","Moo!"]}
+{"name":"drawing: R2-D2","args":["-f","R2-D2","Moo!"]}
+{"name":"drawing: USA","args":["-f","USA","Moo!"]}
+{"name":"drawing: ackbar","args":["-f","ackbar","Moo!"]}
+{"name":"drawing: aperture","args":["-f","aperture","Moo!"]}
+{"name":"drawing: aperture-blank","args":["-f","aperture-blank","Moo!"]}
+{"name":"drawing: armadillo","args":["-f","armadillo","Moo!"]}
+{"name":"drawing: atat","args":["-f","atat","Moo!"]}
+{"name":"drawing: atom","args":["-f","atom","Moo!"]}
+{"name":"drawing: awesome-face","args":["-f","awesome-face","Moo!"]}
+{"name":"drawing: banana","args":["-f","banana","Moo!"]}
+{"name":"drawing: bearface","args":["-f","bearface","Moo!"]}
+{"name":"drawing: bearface, with eyes and tongue","args":["-f","bearface","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: beavis.zen","args":["-f","beavis.zen","Moo!"]}
+{"name":"drawing: beavis.zen, with eyes and tongue","args":["-f","beavis.zen","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: bees","args":["-f","bees","Moo!"]}
+{"name":"drawing: bill-the-cat","args":["-f","bill-the-cat","Moo!"]}
+{"name":"drawing: biohazard","args":["-f","biohazard","Moo!"]}
+{"name":"drawing: bishop","args":["-f","bishop","Moo!"]}
+{"name":"drawing: black-mesa","args":["-f","black-mesa","Moo!"]}
+{"name":"drawing: bong","args":["-f","bong","Moo!"]}
+{"name":"drawing: bong, with eyes and tongue","args":["-f","bong","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: box","args":["-f","box","Moo!"]}
+{"name":"drawing: broken-heart","args":["-f","broken-heart","Moo!"]}
+{"name":"drawing: bud-frogs","args":["-f","bud-frogs","Moo!"]}
+{"name":"drawing: bunny","args":["-f","bunny","Moo!"]}
+{"name":"drawing: cake","args":["-f","cake","Moo!"]}
+{"name":"drawing: cake-with-candles","args":["-f","cake-with-candles","Moo!"]}
+{"name":"drawing: cat","args":["-f","cat","Moo!"]}
+{"name":"drawing: cat2","args":["-f","cat2","Moo!"]}
+{"name":"drawing: cat2, with eyes and tongue","args":["-f","cat2","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: catfence","args":["-f","catfence","Moo!"]}
+{"name":"drawing: catfence, with eyes and tongue","args":["-f","catfence","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: charizardvice","args":["-f","charizardvice","Moo!"]}
+{"name":"drawing: charlie","args":["-f","charlie","Moo!"]}
+{"name":"drawing: cheese","args":["-f","cheese","Moo!"]}
+{"name":"drawing: cheese, with eyes and tongue","args":["-f","cheese","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: chessmen","args":["-f","chessmen","Moo!"]}
+{"name":"drawing: chito","args":["-f","chito","Moo!"]}
+{"name":"drawing: claw-arm","args":["-f","claw-arm","Moo!"]}
+{"name":"drawing: clippy","args":["-f","clippy","Moo!"]}
+{"name":"drawing: companion-cube","args":["-f","companion-cube","Moo!"]}
+{"name":"drawing: cower","args":["-f","cower","Moo!"]}
+{"name":"drawing: cower, with eyes and tongue","args":["-f","cower","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: cowfee","args":["-f","cowfee","Moo!"]}
+{"name":"drawing: cowfee, with eyes and tongue","args":["-f","cowfee","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: cthulhu-mini","args":["-f","cthulhu-mini","Moo!"]}
+{"name":"drawing: cube","args":["-f","cube","Moo!"]}
+{"name":"drawing: daemon","args":["-f","daemon","Moo!"]}
+{"name":"drawing: daemon, with eyes and tongue","args":["-f","daemon","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: dalek","args":["-f","dalek","Moo!"]}
+{"name":"drawing: dalek-shooting","args":["-f","dalek-shooting","Moo!"]}
+{"name":"drawing: default","args":["-f","default","Moo!"]}
+{"name":"drawing: default, with eyes and tongue","args":["-f","default","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: docker-whale","args":["-f","docker-whale","Moo!"]}
+{"name":"drawing: doge","args":["-f","doge","Moo!"]}
+{"name":"drawing: dolphin","args":["-f","dolphin","Moo!"]}
+{"name":"drawing: dragon","args":["-f","dragon","Moo!"]}
+{"name":"drawing: dragon, with eyes and tongue","args":["-f","dragon","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: dragon-and-cow","args":["-f","dragon-and-cow","Moo!"]}
+{"name":"drawing: dragon-and-cow, with eyes and tongue","args":["-f","dragon-and-cow","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: ebi_furai","args":["-f","ebi_furai","Moo!"]}
+{"name":"drawing: elephant","args":["-f","elephant","Moo!"]}
+{"name":"drawing: elephant, with eyes and tongue","args":["-f","elephant","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: elephant-in-snake","args":["-f","elephant-in-snake","Moo!"]}
+{"name":"drawing: elephant2","args":["-f","elephant2","Moo!"]}
+{"name":"drawing: explosion","args":["-f","explosion","Moo!"]}
+{"name":"drawing: eyes","args":["-f","eyes","Moo!"]}
+{"name":"drawing: fat-banana","args":["-f","fat-banana","Moo!"]}
+{"name":"drawing: fat-cow","args":["-f","fat-cow","Moo!"]}
+{"name":"drawing: fence","args":["-f","fence","Moo!"]}
+{"name":"drawing: fence, with eyes and tongue","args":["-f","fence","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: fire","args":["-f","fire","Moo!"]}
+{"name":"drawing: flaming-sheep","args":["-f","flaming-sheep","Moo!"]}
+{"name":"drawing: flaming-sheep, with eyes and tongue","args":["-f","flaming-sheep","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: fox","args":["-f","fox","Moo!"]}
+{"name":"drawing: ghost","args":["-f","ghost","Moo!"]}
+{"name":"drawing: ghostbusters","args":["-f","ghostbusters","Moo!"]}
+{"name":"drawing: ghostbusters, with eyes and tongue","args":["-f","ghostbusters","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: glados","args":["-f","glados","Moo!"]}
+{"name":"drawing: goat","args":["-f","goat","Moo!"]}
+{"name":"drawing: goat, with eyes and tongue","args":["-f","goat","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: goat2","args":["-f","goat2","Moo!"]}
+{"name":"drawing: goat2, with eyes and tongue","args":["-f","goat2","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: golden-eagle","args":["-f","golden-eagle","Moo!"]}
+{"name":"drawing: hand","args":["-f","hand","Moo!"]}
+{"name":"drawing: happy-whale","args":["-f","happy-whale","Moo!"]}
+{"name":"drawing: hedgehog","args":["-f","hedgehog","Moo!"]}
+{"name":"drawing: hellokitty","args":["-f","hellokitty","Moo!"]}
+{"name":"drawing: hellokitty, with eyes and tongue","args":["-f","hellokitty","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: hippie","args":["-f","hippie","Moo!"]}
+{"name":"drawing: hippie, with eyes and tongue","args":["-f","hippie","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: hiya","args":["-f","hiya","Moo!"]}
+{"name":"drawing: hiya, with eyes and tongue","args":["-f","hiya","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: hiyoko","args":["-f","hiyoko","Moo!"]}
+{"name":"drawing: homer","args":["-f","homer","Moo!"]}
+{"name":"drawing: hypno","args":["-f","hypno","Moo!"]}
+{"name":"drawing: hypno, with eyes and tongue","args":["-f","hypno","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: ibm","args":["-f","ibm","Moo!"]}
+{"name":"drawing: iwashi","args":["-f","iwashi","Moo!"]}
+{"name":"drawing: jellyfish","args":["-f","jellyfish","Moo!"]}
+{"name":"drawing: karl_marx","args":["-f","karl_marx","Moo!"]}
+{"name":"drawing: kilroy","args":["-f","kilroy","Moo!"]}
+{"name":"drawing: king","args":["-f","king","Moo!"]}
+{"name":"drawing: kiss","args":["-f","kiss","Moo!"]}
+{"name":"drawing: kitten","args":["-f","kitten","Moo!"]}
+{"name":"drawing: kitty","args":["-f","kitty","Moo!"]}
+{"name":"drawing: kitty, with eyes and tongue","args":["-f","kitty","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: knight","args":["-f","knight","Moo!"]}
+{"name":"drawing: koala","args":["-f","koala","Moo!"]}
+{"name":"drawing: koala, with eyes and tongue","args":["-f","koala","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: kosh","args":["-f","kosh","Moo!"]}
+{"name":"drawing: lamb","args":["-f","lamb","Moo!"]}
+{"name":"drawing: lamb, with eyes and tongue","args":["-f","lamb","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: lamb2","args":["-f","lamb2","Moo!"]}
+{"name":"drawing: lamb2, with eyes and tongue","args":["-f","lamb2","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: lightbulb","args":["-f","lightbulb","Moo!"]}
+{"name":"drawing: lobster","args":["-f","lobster","Moo!"]}
+{"name":"drawing: lollerskates","args":["-f","lollerskates","Moo!"]}
+{"name":"drawing: luke-koala","args":["-f","luke-koala","Moo!"]}
+{"name":"drawing: luke-koala, with eyes and tongue","args":["-f","luke-koala","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: mailchimp","args":["-f","mailchimp","Moo!"]}
+{"name":"drawing: maze-runner","args":["-f","maze-runner","Moo!"]}
+{"name":"drawing: mech-and-cow","args":["-f","mech-and-cow","Moo!"]}
+{"name":"drawing: mech-and-cow, with eyes and tongue","args":["-f","mech-and-cow","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: meow","args":["-f","meow","Moo!"]}
+{"name":"drawing: meow, with eyes and tongue","args":["-f","meow","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: milk","args":["-f","milk","Moo!"]}
+{"name":"drawing: milk, with eyes and tongue","args":["-f","milk","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: minotaur","args":["-f","minotaur","Moo!"]}
+{"name":"drawing: minotaur, with eyes and tongue","args":["-f","minotaur","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: mona-lisa","args":["-f","mona-lisa","Moo!"]}
+{"name":"drawing: moofasa","args":["-f","moofasa","Moo!"]}
+{"name":"drawing: moofasa, with eyes and tongue","args":["-f","moofasa","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: mooghidjirah","args":["-f","mooghidjirah","Moo!"]}
+{"name":"drawing: mooghidjirah, with eyes and tongue","args":["-f","mooghidjirah","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: moojira","args":["-f","moojira","Moo!"]}
+{"name":"drawing: moojira, with eyes and tongue","args":["-f","moojira","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: moose","args":["-f","moose","Moo!"]}
+{"name":"drawing: moose, with eyes and tongue","args":["-f","moose","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: mule","args":["-f","mule","Moo!"]}
+{"name":"drawing: mutilated","args":["-f","mutilated","Moo!"]}
+{"name":"drawing: mutilated, with eyes and tongue","args":["-f","mutilated","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: nyan","args":["-f","nyan","Moo!"]}
+{"name":"drawing: octopus","args":["-f","octopus","Moo!"]}
+{"name":"drawing: okazu","args":["-f","okazu","Moo!"]}
+{"name":"drawing: owl","args":["-f","owl","Moo!"]}
+{"name":"drawing: pawn","args":["-f","pawn","Moo!"]}
+{"name":"drawing: periodic-table","args":["-f","periodic-table","Moo!"]}
+{"name":"drawing: personality-sphere","args":["-f","personality-sphere","Moo!"]}
+{"name":"drawing: pinball-machine","args":["-f","pinball-machine","Moo!"]}
+{"name":"drawing: psychiatrichelp","args":["-f","psychiatrichelp","Moo!"]}
+{"name":"drawing: psychiatrichelp2","args":["-f","psychiatrichelp2","Moo!"]}
+{"name":"drawing: pterodactyl","args":["-f","pterodactyl","Moo!"]}
+{"name":"drawing: queen","args":["-f","queen","Moo!"]}
+{"name":"drawing: radio","args":["-f","radio","Moo!"]}
+{"name":"drawing: ren","args":["-f","ren","Moo!"]}
+{"name":"drawing: ren, with eyes and tongue","args":["-f","ren","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: renge","args":["-f","renge","Moo!"]}
+{"name":"drawing: robot","args":["-f","robot","Moo!"]}
+{"name":"drawing: robotfindskitten","args":["-f","robotfindskitten","Moo!"]}
+{"name":"drawing: roflcopter","args":["-f","roflcopter","Moo!"]}
+{"name":"drawing: roflcopter, with eyes and tongue","args":["-f","roflcopter","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: rook","args":["-f","rook","Moo!"]}
+{"name":"drawing: sachiko","args":["-f","sachiko","Moo!"]}
+{"name":"drawing: satanic","args":["-f","satanic","Moo!"]}
+{"name":"drawing: satanic, with eyes and tongue","args":["-f","satanic","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: seahorse","args":["-f","seahorse","Moo!"]}
+{"name":"drawing: seahorse-big","args":["-f","seahorse-big","Moo!"]}
+{"name":"drawing: sheep","args":["-f","sheep","Moo!"]}
+{"name":"drawing: sheep, with eyes and tongue","args":["-f","sheep","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: shikato","args":["-f","shikato","Moo!"]}
+{"name":"drawing: shrug","args":["-f","shrug","Moo!"]}
+{"name":"drawing: skeleton","args":["-f","skeleton","Moo!"]}
+{"name":"drawing: skeleton, with eyes and tongue","args":["-f","skeleton","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: small","args":["-f","small","Moo!"]}
+{"name":"drawing: small, with eyes and tongue","args":["-f","small","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: smiling-octopus","args":["-f","smiling-octopus","Moo!"]}
+{"name":"drawing: snoopy","args":["-f","snoopy","Moo!"]}
+{"name":"drawing: snoopy, with eyes and tongue","args":["-f","snoopy","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: snoopyhouse","args":["-f","snoopyhouse","Moo!"]}
+{"name":"drawing: snoopysleep","args":["-f","snoopysleep","Moo!"]}
+{"name":"drawing: spidercow","args":["-f","spidercow","Moo!"]}
+{"name":"drawing: spidercow, with eyes and tongue","args":["-f","spidercow","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: squid","args":["-f","squid","Moo!"]}
+{"name":"drawing: squirrel","args":["-f","squirrel","Moo!"]}
+{"name":"drawing: squirrel, with eyes and tongue","args":["-f","squirrel","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: stegosaurus","args":["-f","stegosaurus","Moo!"]}
+{"name":"drawing: stegosaurus, with eyes and tongue","args":["-f","stegosaurus","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: stimpy","args":["-f","stimpy","Moo!"]}
+{"name":"drawing: stimpy, with eyes and tongue","args":["-f","stimpy","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: sudowoodo","args":["-f","sudowoodo","Moo!"]}
+{"name":"drawing: supermilker","args":["-f","supermilker","Moo!"]}
+{"name":"drawing: supermilker, with eyes and tongue","args":["-f","supermilker","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: surgery","args":["-f","surgery","Moo!"]}
+{"name":"drawing: surgery, with eyes and tongue","args":["-f","surgery","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: tableflip","args":["-f","tableflip","Moo!"]}
+{"name":"drawing: taxi","args":["-f","taxi","Moo!"]}
+{"name":"drawing: telebears","args":["-f","telebears","Moo!"]}
+{"name":"drawing: telebears, with eyes and tongue","args":["-f","telebears","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: template","args":["-f","template","Moo!"]}
+{"name":"drawing: threader","args":["-f","threader","Moo!"]}
+{"name":"drawing: threecubes","args":["-f","threecubes","Moo!"]}
+{"name":"drawing: toaster","args":["-f","toaster","Moo!"]}
+{"name":"drawing: tortoise","args":["-f","tortoise","Moo!"]}
+{"name":"drawing: turkey","args":["-f","turkey","Moo!"]}
+{"name":"drawing: turtle","args":["-f","turtle","Moo!"]}
+{"name":"drawing: turtle, with eyes and tongue","args":["-f","turtle","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: tux","args":["-f","tux","Moo!"]}
+{"name":"drawing: tux, with eyes and tongue","args":["-f","tux","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: tux-big","args":["-f","tux-big","Moo!"]}
+{"name":"drawing: tweety-bird","args":["-f","tweety-bird","Moo!"]}
+{"name":"drawing: vader","args":["-f","vader","Moo!"]}
+{"name":"drawing: vader, with eyes and tongue","args":["-f","vader","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: vader-koala","args":["-f","vader-koala","Moo!"]}
+{"name":"drawing: vader-koala, with eyes and tongue","args":["-f","vader-koala","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: weeping-angel","args":["-f","weeping-angel","Moo!"]}
+{"name":"drawing: whale","args":["-f","whale","Moo!"]}
+{"name":"drawing: wizard","args":["-f","wizard","Moo!"]}
+{"name":"drawing: wood","args":["-f","wood","Moo!"]}
+{"name":"drawing: world","args":["-f","world","Moo!"]}
+{"name":"drawing: www","args":["-f","www","Moo!"]}
+{"name":"drawing: www, with eyes and tongue","args":["-f","www","-e","ab","-T","U ","--think","Moo!"]}
+{"name":"drawing: yasuna_01","args":["-f","yasuna_01","Moo!"]}
+{"name":"drawing: yasuna_02","args":["-f","yasuna_02","Moo!"]}
+{"name":"drawing: yasuna_03","args":["-f","yasuna_03","Moo!"]}
+{"name":"drawing: yasuna_03a","args":["-f","yasuna_03a","Moo!"]}
+{"name":"drawing: yasuna_04","args":["-f","yasuna_04","Moo!"]}
+{"name":"drawing: yasuna_05","args":["-f","yasuna_05","Moo!"]}
+{"name":"drawing: yasuna_06","args":["-f","yasuna_06","Moo!"]}
+{"name":"drawing: yasuna_07","args":["-f","yasuna_07","Moo!"]}
+{"name":"drawing: yasuna_08","args":["-f","yasuna_08","Moo!"]}
+{"name":"drawing: yasuna_09","args":["-f","yasuna_09","Moo!"]}
+{"name":"drawing: yasuna_10","args":["-f","yasuna_10","Moo!"]}
+{"name":"drawing: yasuna_11","args":["-f","yasuna_11","Moo!"]}
+{"name":"drawing: yasuna_12","args":["-f","yasuna_12","Moo!"]}
+{"name":"drawing: yasuna_13","args":["-f","yasuna_13","Moo!"]}
+{"name":"drawing: yasuna_14","args":["-f","yasuna_14","Moo!"]}
+{"name":"drawing: yasuna_16","args":["-f","yasuna_16","Moo!"]}
+{"name":"drawing: yasuna_17","args":["-f","yasuna_17","Moo!"]}
+{"name":"drawing: yasuna_18","args":["-f","yasuna_18","Moo!"]}
+{"name":"drawing: yasuna_19","args":["-f","yasuna_19","Moo!"]}
+{"name":"drawing: yasuna_20","args":["-f","yasuna_20","Moo!"]}
+{"name":"drawing: ymd_udon","args":["-f","ymd_udon","Moo!"]}
+{"name":"drawing: zen-noh-milk","args":["-f","zen-noh-milk","Moo!"]}

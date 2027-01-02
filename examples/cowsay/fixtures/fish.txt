@@ -1,0 +1,7 @@
+## A fish, drawn for these tests.
+$the_cow = <<"EOC";
+   $thoughts
+    $thoughts    /\\_
+       ><  $eye $eye \\   ${eyes}
+       ><_${tongue}_/   $tongue $eye
+EOC

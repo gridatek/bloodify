@@ -1,0 +1,201 @@
+namespace cowsay
+
+/// JavaScript text is UTF-16, and cowsay cuts lines and eyes at its units. So a cut can split an emoji in two.
+pub fn utf16(text: str) -> Vec<u16> {
+    let out: Vec<u16> = Vec.with_capacity(text.len())
+    for c in text.chars() {
+        let code: u32 = c
+        if code < 0x10000 {
+            out.push(code.to_u16())
+        } else {
+            out.push((0xD800 + ((code - 0x10000) >> 10)).to_u16())
+            out.push((0xDC00 + ((code - 0x10000) & 0x3FF)).to_u16())
+        }
+    }
+    out
+}
+
+/// The text that Node prints: half of an emoji becomes U+FFFD.
+pub fn to_text(units: [u16]) -> str {
+    let out = std.text.with_capacity(units.len())
+    let i: u64 = 0
+    while i < units.len() {
+        let code = code_point(units, i)
+        i += if code > 0xFFFF { 2 } else { 1 }
+        out.push_scalar(if code >= 0xD800 && code < 0xE000 { 0xFFFD } else { code })
+    }
+    out
+}
+
+/// The character at `i`, or the half of one there.
+pub fn code_point(units: [u16], i: u64) -> u32 {
+    let high = units[i].to_u32()
+    if high < 0xD800 || high >= 0xDC00 || i + 1 >= units.len() { return high }
+    let low = units[i + 1].to_u32()
+    if low < 0xDC00 || low >= 0xE000 { return high }
+    0x10000 + ((high - 0xD800) << 10) + (low - 0xDC00)
+}
+
+/// Where `needle` starts at or after `from`.
+pub fn find(units: [u16], needle: str, from: u64) -> Option<u64> {
+    let at = from
+    while at + needle.len() <= units.len() {
+        if matches_at(units, at, needle) { return .Some(at) }
+        at += 1
+    }
+    .None
+}
+
+/// Whether the ASCII text `needle` is at `at`.
+pub fn matches_at(units: [u16], at: u64, needle: str) -> bool {
+    if at + needle.len() > units.len() { return false }
+    for i in 0..needle.len() {
+        if units[at + i] != needle.byte(i).to_u16() { return false }
+    }
+    true
+}
+
+/// Replaces the first `limit` places where the ASCII text `from` is.
+pub fn replace(units: [u16], from: str, to: Vec<u16>, limit: u64 = std.u64.MAX) -> Vec<u16> {
+    let out: Vec<u16> = Vec.with_capacity(units.len())
+    let count: u64 = 0
+    let at: u64 = 0
+    while at < units.len() {
+        if count < limit && matches_at(units, at, from) {
+            out.append_copy(to)
+            at += from.len()
+            count += 1
+        } else {
+            out.push(units[at])
+            at += 1
+        }
+    }
+    out
+}
+
+/// Every kind of line end becomes `\n`, and a byte order mark at the start goes away.
+pub fn clean_lines(units: [u16]) -> Vec<u16> {
+    let out: Vec<u16> = Vec.with_capacity(units.len())
+    for i in 0..units.len() {
+        let c = units[i]
+        if c == '\n' && i > 0 && units[i - 1] == '\r' { continue }
+        if i == 0 && c == 0xFEFF { continue }
+        out.push(if is_line_end(c) { 10 } else { c })
+    }
+    out
+}
+
+pub fn is_line_end(c: u16) -> bool { c == '\n' || c == '\r' || c == 0x2028 || c == 0x2029 }
+
+/// JavaScript's `\s`.
+pub fn is_space(c: u16) -> bool {
+    (c >= 0x09 && c <= 0x0D) || c == 0x20 || c == 0xA0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200A)
+        || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000 || c == 0xFEFF
+}
+
+/// How many columns the text takes, as the npm packages string-width 2.1.1 and ansi-regex 3.0.1 count them.
+pub fn width(line: [u16]) -> u64 {
+    let units = strip_colors(line)
+    let total: u64 = 0
+    let i: u64 = 0
+    while i < units.len() {
+        let code = code_point(units, i)
+        i += if code > 0xFFFF { 2 } else { 1 }
+        if code < 0x20 || (code >= 0x7F && code <= 0x9F) || (code >= 0x300 && code <= 0x36F) { continue }
+        total += if is_wide(code) { 2 } else { 1 }
+    }
+    total
+}
+
+fn is_wide(c: u32) -> bool {
+    let wide: [(u32, u32); 16] = [
+        (0x1100, 0x115F), (0x2329, 0x232A), (0x2E80, 0x303E), (0x3040, 0x3247), (0x3250, 0x4DBF), (0x4E00, 0xA4C6),
+        (0xA960, 0xA97C), (0xAC00, 0xD7A3), (0xF900, 0xFAFF), (0xFE10, 0xFE19), (0xFE30, 0xFE6B), (0xFF01, 0xFF60),
+        (0xFFE0, 0xFFE6), (0x1B000, 0x1B001), (0x1F200, 0x1F251), (0x20000, 0x3FFFD),
+    ]
+    if c < 0x1100 { return false }
+    for (first, last) in wide { if c >= first && c <= last { return true } }
+    false
+}
+
+/// Without terminal color codes and the like.
+fn strip_colors(units: [u16]) -> Vec<u16> {
+    let out: Vec<u16> = Vec.with_capacity(units.len())
+    let at: u64 = 0
+    while at < units.len() {
+        if escape_end(units, at) is .Some(end) {
+            at = end
+        } else {
+            out.push(units[at])
+            at += 1
+        }
+    }
+    out
+}
+
+/// Where the terminal code that starts at `at` ends. Tries the longest run of `[]()#;?` first, as a regex does.
+fn escape_end(units: [u16], at: u64) -> Option<u64> {
+    if units[at] != 0x1B && units[at] != 0x9B { return .None }
+    let start = at + 1
+    let from = start
+    while is_one_of(units, from, "[]()#;?") { from += 1 }
+    while true {
+        if title_end(units, from) is .Some(end) { return .Some(end) }
+        if command_end(units, from) is .Some(end) { return .Some(end) }
+        if from == start { return .None }
+        from -= 1
+    }
+    .None
+}
+
+/// A code that ends with the bell character, such as a window title.
+fn title_end(units: [u16], from: u64) -> Option<u64> {
+    let bell = from
+    while bell < units.len() && units[bell] != 7 { bell += 1 }
+    if bell == units.len() { return .None }
+    let body = units[from..bell]
+    if body.is_empty() { return .Some(bell + 1) }
+    // Either parts that each start with `;`, or a word and then such parts, which can also be empty.
+    let marked = body[0] == ';'
+    if !marked && !is_word(body[0]) { return .None }
+    for i in 0..body.len() {
+        let c = body[i]
+        if c == ';' {
+            if marked && (i + 1 == body.len() || body[i + 1] == ';') { return .None }
+        } else if !is_word(c) && !(marked && is_one_of(body, i, "-/#&.:=?%@~_")) {
+            return .None
+        }
+    }
+    .Some(bell + 1)
+}
+
+/// A code such as `31m`: numbers of up to four digits with `;` between them, then a final character.
+fn command_end(units: [u16], from: u64) -> Option<u64> {
+    let at = skip_digits(units, from)
+    if at > from {
+        while at < units.len() && units[at] == ';' { at = skip_digits(units, at + 1) }
+    }
+    while true {
+        if at < units.len() && is_final(units[at]) { return .Some(at + 1) }
+        if at == from { return .None }
+        at -= 1
+    }
+    .None
+}
+
+fn skip_digits(units: [u16], from: u64) -> u64 {
+    let at = from
+    while at < units.len() && at < from + 4 && units[at] >= '0' && units[at] <= '9' { at += 1 }
+    at
+}
+
+fn is_final(c: u16) -> bool {
+    (c >= '0' && c <= '9') || (c >= 'A' && c <= 'P') || c == 'R' || c == 'Z' || c == 'c' || (c >= 'f' && c <= 'n')
+        || c == 't' || c == 'q' || c == 'r' || c == 'y' || (c >= '<' && c <= '>') || c == '~'
+}
+
+fn is_word(c: u16) -> bool { (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') }
+
+fn is_one_of(units: [u16], at: u64, set: str) -> bool {
+    at < units.len() && units[at] < 128 && std.bytes.find_byte(set, 0, set.len(), units[at].to_u8()) < set.len()
+}

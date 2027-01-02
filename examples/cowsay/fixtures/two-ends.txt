@@ -1,0 +1,6 @@
+$the_cow << EOC;
+$the_cow =  <<""EOC"";;
+  $thoughts first ($eyes)
+EOC
+  $thoughts second $tongue
+EOC

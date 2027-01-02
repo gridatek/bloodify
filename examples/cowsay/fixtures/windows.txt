@@ -1,0 +1,3 @@
+﻿$the_cow = <<EOC;
+  $thoughts  \\o/ \@ \$5 café   ($eyes)
+EOC
