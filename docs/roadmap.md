@@ -41,17 +41,13 @@ Done, and released in 0.2.0. [Section 3](#3-the-full-feature-set) turns the item
 
 ### Gaps found in the first real port
 
-From porting [`examples/envcheck`](../examples/envcheck). Step 2 of section 3 takes up the ones about files and reports. The others are not planned yet. `check` closed two of them: it runs every `gate` step except the held-out one, and builds and replays in one command.
+From porting [`examples/envcheck`](../examples/envcheck). Step 2 of section 3 takes up the ones about files and reports. The others are not planned yet. These are closed: `check` runs every `gate` step except the held-out one, and builds and replays in one command. Cases can have names, `replay` lists only the failing ones, and [`templates/files`](../templates/files) is a starter port for programs that read files, with the table of Node's error names.
 
-- Name or describe a case, so that a failing `c23` is easy to find
 - Show a trace in a readable form
-- Print only the failing cases in `replay`
 - Notice when files named by held-out cases are in the port folder
 - Allow reading files without writing them (`--allow Fs` allows both), if Blood can
 - Run `blood lint` in `gate`
 - Point out inputs that leave parts of the program untested
-- Offer a starter port for programs that read files
-- Share the table from Blood's errors to Node's names, such as `ENOENT`
 
 ## 3. The full feature set
 
@@ -75,16 +71,16 @@ Section 2 covered these with docs and the skill, or dropped them. They now becom
 |---|---|---|
 | Porting loop | Starts the coding agent you choose, runs `check`, gives the agent the failures, and repeats until `check` passes or a round limit is reached | Never runs `gate`, and never shows the agent held-out inputs |
 | `analyze` | Ranks what to port first in a project, with reasons | Says what it could not read |
-| `worth-it` | Runs a workload you give it and estimates the gain | Says so when it cannot tell |
-| Speed comparison | Times the original against the port, without startup | Never fails a port for being slow |
+| `worth-it` (done) | Times the original on a trace and says how much is startup. It predicts no gain | Says so when it cannot tell |
+| Speed comparison (done) | `replay --time` times the original against the port, without startup | Never fails a port for being slow |
 
 ### Step 2: time, random values and files
 
 - A fixed clock and fixed random values while recording
 - Compare the files that the original and the port write, in a fresh copy of a folder, so that no real file changes
 - Let a port read files without writing them, if Blood can
-- A starter port for programs that read files
-- Names for cases, and only the failing ones in `replay`'s report
+- Done: [a starter port](../templates/files) for programs that read files
+- Done: names for cases, and only the failing ones in `replay`'s report
 
 ### After that
 

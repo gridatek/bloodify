@@ -31,21 +31,86 @@ pub fn run(cmd: [str], input: Input, options: RunOptions) -> Ran
     try {
         let signals = watch_signals()?
         defer (signals.close() ?? ())
-        run_program(program, cmd, input, options, signals)?
+        run_program(cmd, input, options, signals)?
     } catch {
         std.sys.IoError { kind, .. } => fail UsageError { message: "cannot run $program: ${error_name(kind)}" },
         _ => ?,
     }
 }
 
-fn run_program(program: str, cmd: [str], input: Input, options: RunOptions, signals: std.sys.SignalWatcher) -> Ran
+@derive(Copy)
+pub struct Timed { ns: u64, code: u8 }
+
+/// How long `cmd` takes on one case. None when a signal or the time limit ends it.
+///
+/// Its output is thrown away, because reading it can take longer than a fast program.
+pub fn time(cmd: [str], input: Input, options: RunOptions) -> Option<Timed>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, UsageError } {
+    let program = cmd[0].clone()
+    try {
+        let signals = watch_signals()?
+        defer (signals.close() ?? ())
+        time_program(cmd, input, options, signals)?
+    } catch {
+        std.sys.IoError { kind, .. } => fail UsageError { message: "cannot run $program: ${error_name(kind)}" },
+        _ => ?,
+    }
+}
+
+fn time_program(cmd: [str], input: Input, options: RunOptions, signals: std.sys.SignalWatcher) -> Option<Timed>
     needs { std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Signals }
     fails { Interrupted, std.sys.IoError } {
-    let command = std.sys.command(program)
+    let command = command_for(cmd, input, options)
+    let spawn = std.sys.SpawnOptions.piped()
+    spawn.stdout = .Null
+    spawn.stderr = .Null
+
+    let start = std.sys.Clock.now()
+    let deadline = deadline_after(options.timeout_ms)
+    // For `write_all`, which takes no deadline. 0 means no limit.
+    command.timeout_ns = if deadline == std.u64.MAX { 0 } else { deadline - start }
+    let child = std.sys.spawn_io(command, spawn)?
+    let exit = try {
+        // Unlike `exchange`, this wakes up as soon as the program reads. A signal has to wait until it is done.
+        let _ = try {
+            child.write_all(input.stdin)?
+            true
+        } catch {
+            // The program closed stdin without reading all of it.
+            std.sys.IoError { kind: .BrokenPipe, .. } => false,
+            _ => ?,
+        }
+        child.close_stdin()
+        wait_for(mut child, deadline, signals)?
+    } catch {
+        std.sys.IoError { kind: .TimedOut, .. } => {
+            child.abort()
+            return .None
+        },
+        e => {
+            child.abort()
+            fail e
+        },
+    }
+    let ns = std.sys.Clock.now() - start
+    let _ = child.close_exit()?
+    if exit is .Code { code } { .Some(Timed { ns, code }) } else { .None }
+}
+
+fn command_for(cmd: [str], input: Input, options: RunOptions) -> std.sys.Command needs { std.sys.Env } {
+    let command = std.sys.command(if cmd.len() > 0 { cmd[0].clone() } else { "" })
     for i in 1..cmd.len() { command.args.push(cmd[i].clone()) }
     for arg in input.args { command.args.push(arg.clone()) }
     command.env = .Some(environment(options.env))
     command.cwd = options.cwd.clone()
+    command
+}
+
+fn run_program(cmd: [str], input: Input, options: RunOptions, signals: std.sys.SignalWatcher) -> Ran
+    needs { std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Signals }
+    fails { Interrupted, std.sys.IoError } {
+    let command = command_for(cmd, input, options)
 
     let deadline = deadline_after(options.timeout_ms)
     let child = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?

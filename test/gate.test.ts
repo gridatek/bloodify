@@ -98,6 +98,8 @@ describe("gate", { concurrency: true }, () => {
   test("a port that hard-codes the recorded outputs passes replay and fails on held-out", { skip: noBlood }, async () => {
     const dir = slug();
     hardCode(dir);
+    // A case name says what the case tests, so it must stay out of the report too.
+    rewrite(dir, "held.jsonl", "{", '{"name":"twice",');
     const r = await gate(dir);
     assert.equal(r.exit, 1, r.stdout + r.stderr);
     assert.deepEqual(steps(r.stdout), [...PASSED.slice(0, 5), "FAIL held-out replay of 5 cases"]);
@@ -339,7 +341,7 @@ describe("gate", { concurrency: true }, () => {
     const slug = text`;
     rewrite(dir, "slug.mjs", 'const slug = readFileSync(0, "utf8")', moody);
     await record(dir);
-    writeFileSync(join(dir, "held.jsonl"), '{"args":[],"stdin":"pid"}\n{"args":[],"stdin":"trap"}\n');
+    writeFileSync(join(dir, "held.jsonl"), '{"name":"private","args":[],"stdin":"pid"}\n{"args":[],"stdin":"trap"}\n');
     const unusable = await gate(dir);
     assert.equal(unusable.exit, 2, unusable.stdout);
     assert.deepEqual(steps(unusable.stdout), PASSED.slice(0, 5));
@@ -349,7 +351,7 @@ describe("gate", { concurrency: true }, () => {
     const drifted = await gate(dir);
     assert.equal(drifted.exit, 2, drifted.stdout);
     assert.deepEqual(steps(drifted.stdout), PASSED.slice(0, 4));
-    assert.match(drifted.stderr, /no longer reproduces the trace.*\n(ok .*\n)+FAIL c6\n/);
+    assert.match(drifted.stderr, /no longer reproduces the trace.*\nFAIL c6\n/);
     assert.ok(drifted.stdout.endsWith(NOTE));
   });
 

@@ -34,6 +34,12 @@ test("a trace is written as documented and read back", () => {
   assert.deepEqual(parseTrace(text, "t"), trace);
 });
 
+test("a case name is optional, and kept in the trace", () => {
+  assert.deepEqual(parseInputs('{"name":"n","args":[]}', "in"), [{ name: "n", args: [], stdin: "" }]);
+  const named: Trace = { ...trace, cases: [{ ...trace.cases[0]!, name: "n" }] };
+  assert.deepEqual(parseTrace(formatTrace(named), "t"), named);
+});
+
 test("inputs are parsed and blank lines skipped", () => {
   assert.deepEqual(parseInputs('{"args":[],"stdin":"a"}\n\n{"args":["-x"],"stdin":{"b64":"/w=="}}\n', "in"), [
     { args: [], stdin: "a" },
@@ -73,6 +79,7 @@ test("bad inputs name the file and line", () => {
     ["{}", /^in:2: expected/],
     ['{"stdin":""}', /^in:2: expected/],
     ['{"args":[],"stdin":null}', /^in:2: expected/],
+    ['{"name":1,"args":[]}', /^in:2: expected .* optional "name"/],
     ['{"args":[1],"stdin":""}', /^in:2: expected/],
     ['{"args":[],"stdin":{"b64":"%%"}}', /^in:2: expected/],
     ['{"args":[],"stdin":"","env":{}}', /^in:2: unknown key "env"/],

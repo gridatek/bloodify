@@ -22,7 +22,7 @@ For any input, the port of a program must print the same stdout and stderr and e
    - For a single JavaScript or TypeScript function, follow [Port one function of a Node app](https://github.com/gridatek/bloodify/blob/v0.2.0/docs/porting-a-function.md) in place of steps 4, 5, 6 and 9 (inputs, recording, the template and `fuzz`). The rules and the other steps still apply: checking the tools, reading the original, the Blood tips, `check` and the handover.
 2. **Check the tools.** `bloodify doctor` must pass, and `bloodify --help` must list `check` and `fuzz`. If not, see [Install](https://github.com/gridatek/bloodify/blob/v0.2.0/README.md#install).
 3. **Read the original.** List its options, exit codes and error messages, and what it reads besides arguments and stdin.
-4. **Write inputs** in `in.jsonl`, one case per line: `{"args":["--lower"],"stdin":"Hello World"}`. Cover every branch and error, plus empty input, line endings, Unicode, and bytes that are not UTF-8 (`"stdin":{"b64":"/w=="}`). A short script is easier than typing these.
+4. **Write inputs** in `in.jsonl`, one case per line: `{"args":["--lower"],"stdin":"Hello World"}`. Cover every branch and error, plus empty input, line endings, Unicode, and bytes that are not UTF-8 (`"stdin":{"b64":"/w=="}`). Add a `"name"` that says what the case tests, because reports show it. A short script is easier than typing these.
 5. **Record**, in the folder where you will also run `check`:
    `bloodify record --inputs in.jsonl --out trace.jsonl -- <original command>`
    Read the recorded outputs, and add inputs for anything still untested.
@@ -30,9 +30,11 @@ For any input, the port of a program must print the same stdout and stderr and e
 
    ```sh
    git clone --branch v0.2.0 --depth 1 --filter=blob:none --sparse https://github.com/gridatek/bloodify /tmp/bloodify-template
-   git -C /tmp/bloodify-template sparse-checkout set templates/port templates/function/port
+   git -C /tmp/bloodify-template sparse-checkout set templates/port templates/files templates/function/port
    cp -r /tmp/bloodify-template/templates/port port
    ```
+
+   If the original reads files, copy `templates/files` instead. It has the names of Node's errors in `node_error.blood`.
 
    Read [Start a port](https://github.com/gridatek/bloodify/blob/v0.2.0/README.md#start-a-port). Rename the package, its `entry` and the namespaces from `port` to your program's name. Keep only the `caps`, `needs` and fakes that it uses.
 7. **Port it.** Blood is new, so look things up instead of guessing:

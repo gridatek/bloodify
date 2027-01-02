@@ -4,7 +4,8 @@ const USAGE: str = r#"usage:
   bloodify doctor
   bloodify analyze DIR
   bloodify record --inputs in.jsonl --out trace.jsonl [--env NAME]... [--timeout MS] -- <original cmd>
-  bloodify replay trace.jsonl [--ignore stderr] [--json] -- <port cmd>
+  bloodify replay trace.jsonl [--ignore stderr] [--json | --time] -- <port cmd>
+  bloodify worth-it trace.jsonl
   bloodify fuzz trace.jsonl [--runs N] [--seed N] [--out FILE] [--args] [--ignore stderr] -- <port cmd>
   bloodify check trace.jsonl --port <blood pkg> [--ignore stderr] [--allow CAP]...
   bloodify gate trace.jsonl --port <blood pkg> --held-out held.jsonl [--ignore stderr] [--allow CAP]...
@@ -36,6 +37,7 @@ fn bloodify(args: [str]) -> u8
     match args[0] {
         "record" => run_record(rest)?,
         "replay" => run_replay(rest)?,
+        "worth-it" => run_worth_it(rest)?,
         "fuzz" => run_fuzz(rest)?,
         "doctor" => {
             let _ = parse_args(rest, [], false)?
@@ -98,15 +100,43 @@ fn run_replay(argv: [str]) -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio }
     fails { Interrupted, UsageError } {
     let split = split_command(argv)?
-    let options: [Opt; 2] = [Opt { name: "ignore", takes_value: true }, Opt { name: "json", takes_value: false }]
+    let options: [Opt; 3] = [
+        Opt { name: "ignore", takes_value: true }, Opt { name: "json", takes_value: false }, Opt { name: "time", takes_value: false },
+    ]
     let parsed = parse_args(argv[..split], options, true)?
     let ignore_stderr = ignores_stderr(parsed)?
-    let results = replay(read_trace(parsed.positionals)?, argv[split + 1..], ignore_stderr)?
-    let passed = count_failed(results) == 0
     let json = parsed.last("json").is_some()
+    let time = parsed.last("time").is_some()
+    if json && time { fail UsageError { message: "--time does not work with --json" } }
+    let trace = read_trace(parsed.positionals)?
+    let results = replay(trace, argv[split + 1..], ignore_stderr)?
+    let passed = count_failed(results) == 0
     print(if json { stringify(summarize(results)) } else { format_results(results) })
     if !json && !passed { print(CHANGED_FILES_HINT) }
+    if time { print(if passed { compare_times(trace, argv[split + 1..], ignore_stderr)? } else { "time: not compared, because the replay failed" }) }
     if passed { 0 } else { 1 }
+}
+
+/// The port has passed by now, so whatever goes wrong here only means that there are no times.
+fn compare_times(trace: Trace, cmd: [str], ignore_stderr: bool) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals }
+    fails { Interrupted } {
+    try {
+        let times = measure(trace, .Some(cmd.to_vec()), ignore_stderr)?
+        format_comparison(times.view_of()[0], times.view_of()[1])
+    } catch {
+        UsageError { message } => "time: not compared. $message",
+        _ => ?,
+    }
+}
+
+fn run_worth_it(argv: [str]) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio }
+    fails { Interrupted, UsageError } {
+    let parsed = parse_args(argv, [], true)?
+    let times = measure(read_trace(parsed.positionals)?, .None, false)?
+    print(format_worth(times.view_of()[0]))
+    0
 }
 
 fn run_fuzz(argv: [str]) -> u8
