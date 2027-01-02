@@ -183,6 +183,7 @@ Its three files must give the same bytes, so change them together. Without a usa
 2. `record`, `replay` and a basic `gate`, for command-line programs.
 3. Blood effect-harness template: a `test` block that swaps real effects for in-memory fakes.
 4. `check` and an agent skill, then the rest of section 2 of `docs/roadmap.md`. Done in 0.2.0.
-5. Section 3 of `docs/roadmap.md`, in its order. It reverses the decisions in section 2 to have no command for some items.
+5. Section 3 of `docs/roadmap.md`. It reverses the decisions in section 2 to have no command for some items. Done in 0.3.0.
+6. Section 4 of `docs/roadmap.md`, before any new feature.
 
-Out of scope: a desktop app. Also, for now, any step of section 3 before the ones above it are done.
+Out of scope: what `docs/roadmap.md` lists under "Not planned".
