@@ -71,6 +71,8 @@ None of these commands check network side effects. They compare the files that a
 
 [`examples/semsort`](examples/semsort) sorts version numbers. An agent ported it with the [skill](#let-an-agent-port-it).
 
+[`examples/hexyl`](examples/hexyl) is a real Rust tool, the hex viewer hexyl. An agent that [`bloodify port`](#repeat-until-check-passes) started ported it, and 1,963 inputs that the agent never saw match.
+
 [`examples/cowsay`](examples/cowsay) is a port of someone else's program, the npm `cowsay` command, with all of its 190 drawings in the recorded inputs.
 
 ## Check while you port

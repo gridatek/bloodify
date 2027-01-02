@@ -76,8 +76,8 @@ Next, before any new feature:
 
 > I have a Rust program. I run one command, an agent ports it, and Bloodify tells me if I can trust it.
 
-- [ ] Run `port` with a real coding agent. Until now, only scripted ones have run in it
-- [ ] Port a real, known Rust tool
+- [x] Run `port` with a real coding agent. It passed in the first round. A relay passed it the task, so no agent's own command has run in it yet
+- [x] Port a real, known Rust tool: [hexyl](../examples/hexyl)
 - [ ] Fix what breaks on the way
 - [ ] Remove what is confusing or useless
 - [ ] Release 0.4.0

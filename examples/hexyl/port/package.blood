@@ -1,0 +1,7 @@
+Package {
+    name: "hexyl"
+    version: "0.17.0"
+    entry: "hexyl.main"
+    // `.Fs` is only used to read the input file, and to open the terminal to ask for its width.
+    caps: [.Env, .Fs, .Stdio, .Tty]
+}

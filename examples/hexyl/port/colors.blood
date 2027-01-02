@@ -1,0 +1,193 @@
+namespace hexyl
+
+const COLOR_RESET: str = "\u{1b}[39m"
+
+/// The colors of a printer, as the text that switches to each.
+struct Palette {
+    offset: str,
+    /// The color of each byte.
+    bytes: Vec<str>,
+    /// The first byte that has the same color, to compare colors fast.
+    same_as: Vec<u64>,
+}
+
+fn is_space(b: u8) -> bool { b == ' ' || b == 9 || b == 10 || b == 12 || b == 13 }
+fn is_graphic(b: u8) -> bool { b > 0x20 && b < 0x7f }
+
+fn rgb(r: u8, g: u8, b: u8) -> str { "\u{1b}[38;2;$r;$g;${b}m" }
+
+/// An RGB color with three digits for each part, as in hexyl's gradients.
+fn rgb_padded(r: u8, g: u8, b: u8) -> str {
+    let out = "\u{1b}[38;2;"
+    out.push_u64_pad_start(r.to_u64(), 3, std.text.Char('0'))
+    out.push(";")
+    out.push_u64_pad_start(g.to_u64(), 3, std.text.Char('0'))
+    out.push(";")
+    out.push_u64_pad_start(b.to_u64(), 3, std.text.Char('0'))
+    out.push("m")
+    out
+}
+
+/// What the owo-colors crate makes of a color name or `#rrggbb`. `.None` is a value that it refuses.
+fn parse_color(s: str) -> Option<str> fails { Stop } {
+    let bright = s.starts_with("bright ")
+    let name = if bright { s[7..] } else { s[..] }
+    let number: u64 = match name {
+        "black" => 0,
+        "red" => 1,
+        "green" => 2,
+        "yellow" => 3,
+        "blue" => 4,
+        "magenta" => 5,
+        "purple" if !bright => 5,
+        "cyan" => 6,
+        "white" => 7,
+        _ => 8,
+    }
+    if number < 8 { return .Some("\u{1b}[${if bright { 90 + number } else { 30 + number }}m") }
+    if !s.starts_with("#") || s.len() != 7 { return .None }
+    if !s.is_char_boundary(3) || !s.is_char_boundary(5) {
+        // owo-colors panics here, so hexyl exits 101.
+        fail Stop { code: 101, message: "hexyl: a color is cut inside a character: ${debug_str(s)}\n" }
+    }
+    let .Some(r) = hex_pair(s[1..3]) else { return .None }
+    let .Some(g) = hex_pair(s[3..5]) else { return .None }
+    let .Some(b) = hex_pair(s[5..7]) else { return .None }
+    .Some(rgb(r, g, b))
+}
+
+/// Rust's `u8::from_str_radix`, which also takes `+f`.
+fn hex_pair(s: str) -> Option<u8> {
+    let digits = if s.starts_with("+") { s[1..] } else { s }
+    try { .Some(parse_digits(digits, 16, 255)?.to_u8()) } catch { BadInteger { .. } => .None }
+}
+
+fn env_color(name: str, default: str) -> str needs { std.sys.Env } fails { Stop } {
+    let .Some(value) = std.sys.Env.var("HEXYL_COLOR_$name") else { return default.clone() }
+    parse_color(value)? ?? default.clone()
+}
+
+struct NamedColors { null: str, printable: str, whitespace: str, other: str, nonascii: str }
+
+fn named_colors() -> NamedColors needs { std.sys.Env } fails { Stop } {
+    NamedColors {
+        null: env_color("NULL", "\u{1b}[90m")?,
+        printable: env_color("ASCII_PRINTABLE", "\u{1b}[36m")?,
+        whitespace: env_color("ASCII_WHITESPACE", "\u{1b}[32m")?,
+        other: env_color("ASCII_OTHER", "\u{1b}[32m")?,
+        nonascii: env_color("NONASCII", "\u{1b}[33m")?,
+    }
+}
+
+@derive(Copy) struct ColorStop { r: f64, g: f64, b: f64, at: f64 }
+
+/// Color `i` of a gradient of `n` colors.
+fn gradient(stops: [ColorStop], i: u64, n: u64) -> str {
+    let at = i.to_f64() / n.to_f64()
+    let k: u64 = 1
+    while k < stops.len() && stops[k].at < at { k = k + 1 }
+    if k >= stops.len() { k = stops.len() - 1 }
+    let from = stops[k - 1]
+    let to = stops[k]
+    let t = (at - from.at) / (to.at - from.at)
+    rgb_padded(
+        (from.r + t * (to.r - from.r)).to_u8(),
+        (from.g + t * (to.g - from.g)).to_u8(),
+        (from.b + t * (to.b - from.b)).to_u8(),
+    )
+}
+
+fn gradient_color(b: u8) -> str {
+    let i = b.to_u64()
+    if b == 0 { return rgb_padded(100, 100, 100) }
+    if b == 0x7f { return rgb_padded(64, 128, 0) }
+    if b < ' ' {
+        let stops = [ColorStop { r: 255.0, g: 0.0, b: 255.0, at: 0.0 }, ColorStop { r: 128.0, g: 0.0, b: 255.0, at: 1.0 }]
+        return gradient(stops, i - 1, 31)
+    }
+    if b < 0x7f {
+        let stops = [ColorStop { r: 0.0, g: 128.0, b: 255.0, at: 0.0 }, ColorStop { r: 0.0, g: 255.0, b: 128.0, at: 1.0 }]
+        return gradient(stops, i - 32, 95)
+    }
+    let stops = [
+        ColorStop { r: 255.0, g: 0.0, b: 0.0, at: 0.0 },
+        ColorStop { r: 255.0, g: 255.0, b: 0.0, at: 0.66 },
+        ColorStop { r: 255.0, g: 255.0, b: 255.0, at: 1.0 },
+    ]
+    gradient(stops, i - 128, 128)
+}
+
+fn palette(use_gradient: bool) -> Palette needs { std.sys.Env } fails { Stop } {
+    let p = Palette { offset: env_color("OFFSET", "\u{1b}[90m")?, bytes: [], same_as: [] }
+    let named = named_colors()?
+    for i in 0u64..256 {
+        let b = i.to_u8()
+        let color = if use_gradient {
+            gradient_color(b)
+        } else if b == 0 {
+            named.null.clone()
+        } else if is_graphic(b) {
+            named.printable.clone()
+        } else if is_space(b) {
+            named.whitespace.clone()
+        } else if b < 0x80 {
+            named.other.clone()
+        } else {
+            named.nonascii.clone()
+        }
+        let first: u64 = 0
+        while first < i && p.bytes[first] != color { first = first + 1 }
+        p.same_as.push(first)
+        p.bytes.push(color)
+    }
+    p
+}
+
+/// What `--print-color-table` prints.
+fn color_table() -> str needs { std.sys.Env } fails { Stop } {
+    let c = named_colors()?
+    let out = "hexyl color reference:\n\n"
+    out.push("${c.null}⋄ NULL bytes (0x00)\n$COLOR_RESET")
+    out.push("${c.printable}a ASCII printable characters (0x20 - 0x7E)\n$COLOR_RESET")
+    out.push("${c.whitespace}_ ASCII whitespace (0x09 - 0x0D, 0x20)\n$COLOR_RESET")
+    out.push("${c.other}• ASCII control characters (except NULL and whitespace)\n$COLOR_RESET")
+    out.push("${c.nonascii}× Non-ASCII bytes (0x80 - 0xFF)\n$COLOR_RESET")
+    out
+}
+
+/// Whether stdout takes colors, as the supports-color crate decides for `--color=auto`.
+fn supports_color() -> bool needs { std.sys.Env, std.sys.Stdio } {
+    if forces_color() { return true }
+    let term = std.sys.Env.var("TERM")
+    let ignores_tty = (std.sys.Env.var("IGNORE_IS_TERMINAL") ?? "0") != "0"
+    if (term ?? "") == "dumb" || !(std.sys.Stdio.is_tty(1) || ignores_tty) { return false }
+    // The crate also looks at what these say, but only to tell how many colors there are.
+    if term.is_some() || std.sys.Env.var("COLORTERM").is_some() { return true }
+    let program = std.sys.Env.var("TERM_PROGRAM") ?? ""
+    program == "iTerm.app" || program == "Apple_Terminal" || (std.sys.Env.var("CLICOLOR") ?? "0") != "0" || is_ci()
+}
+
+fn forces_color() -> bool needs { std.sys.Env } {
+    if std.sys.Env.var("FORCE_COLOR") is .Some(force) {
+        if force == "false" { return false }
+        return try { parse_u64(force)? > 0 } catch { BadInteger { .. } => true }
+    }
+    (std.sys.Env.var("CLICOLOR_FORCE") ?? "0") != "0"
+}
+
+/// The is_ci crate: whether a build service runs this.
+fn is_ci() -> bool needs { std.sys.Env } {
+    let ci = std.sys.Env.var("CI") ?? ""
+    if ci == "true" || ci == "1" || ci == "woodpecker" { return true }
+    for name in [
+        "APPVEYOR", "CIRCLECI", "GO_PIPELINE_NAME", "CI_NAME", "GITHUB_ACTION", "GITLAB_CI", "NETLIFY", "TRAVIS",
+        "CODEBUILD_SRC_DIR", "BUILDER_OUTPUT",
+        "GITLAB_DEPLOYMENT", "NOW_GITHUB_DEPLOYMENT", "NOW_BUILDER", "BITBUCKET_DEPLOYMENT", "GERRIT_PROJECT",
+        "SYSTEM_TEAMFOUNDATIONCOLLECTIONURI", "BITRISE_IO", "BUDDY_WORKSPACE_ID", "BUILDKITE", "CIRRUS_CI", "SEMAPHORE",
+        "DRONE", "DSARI", "TDDIUM", "STRIDER", "TASKCLUSTER_ROOT_URL", "JENKINS_URL", "bamboo.buildKey", "HUDSON_URL",
+        "WERCKER", "MAGNUM", "NEVERCODE", "RENDER", "SAIL_CI", "SHIPPABLE",
+    ] {
+        if std.sys.Env.var(name).is_some() { return true }
+    }
+    false
+}

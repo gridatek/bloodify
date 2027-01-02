@@ -1,0 +1,148 @@
+namespace hexyl
+
+/// Where the bytes come from. It owns the open file.
+linear enum Source { Stdin, File { fd: std.os.Fd } }
+
+/// Seeking past this is an error on ext4. Other file systems have other limits, which Blood cannot ask for.
+const MAX_SEEK: u64 = 17592186040320
+
+/// What was read from a `Source` and not yet used.
+struct Reader {
+    buffer: std.bytes.Bytes = std.bytes.Bytes.new(),
+    at: u64 = 0,
+    /// How many bytes `--length` still allows.
+    left: u64 = std.u64.MAX,
+    /// Where to read next in a file that was skipped into. Without it, reads go on where the last one stopped.
+    position: Option<u64> = .None,
+}
+
+fn close_source(move source: Source) needs { std.sys.Fs } {
+    match move source {
+        .Stdin => {},
+        .File { fd } => std.sys.Fs.close_quiet(move fd),
+    }
+}
+
+/// Copy up to `max` bytes to the end of `into`, and return how many. 0 is the end of the input.
+fn Reader.read(mut r: Reader, source: Source, mut into: std.bytes.Bytes, max: u64) -> u64
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if r.left == 0 || max == 0 { return 0 }
+    if r.at == r.buffer.len() {
+        r.buffer.clear()
+        r.at = 0
+        let n = match source {
+            .Stdin => std.sys.Stdio.read_in(mut r.buffer)?,
+            .File { fd } => match r.position {
+                .Some(position) => {
+                    let n = std.sys.Fs.read_at(fd, position, 65536, mut r.buffer)?
+                    r.position = .Some(position + n)
+                    n
+                },
+                .None => std.sys.Fs.read_some(fd, mut r.buffer)?,
+            },
+        }
+        if n == 0 { return 0 }
+    }
+    let n = std.num.min(std.num.min(max, r.left), r.buffer.len() - r.at)
+    into.push_bytes(r.buffer.view_of()[r.at..r.at + n])
+    r.at = r.at + n
+    r.left = r.left - n
+    n
+}
+
+/// Read and drop `count` bytes. Returns how many there were.
+fn Reader.discard(mut r: Reader, source: Source, count: u64) -> u64
+    needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let scratch = std.bytes.Bytes.new()
+    let done: u64 = 0
+    while done < count {
+        scratch.clear()
+        let n = r.read(source, mut scratch, std.num.min(count - done, 65536))?
+        if n == 0 { break }
+        done = done + n
+    }
+    done
+}
+
+/// Do what `--skip` asks. Returns the position that hexyl then shows for the first byte, or `.None` if it cannot skip.
+fn Reader.skip(mut r: Reader, source: Source, offset: Offset) -> Option<u64> needs { std.sys.Fs, std.sys.Stdio } {
+    let value = offset.value.to_u64()
+    try {
+        if source is .File { fd } {
+            let stat = std.sys.Fs.stat_fd(fd)?
+            if stat.kind is .File {
+                if offset.from_end && value > stat.len { return .None }
+                let position = if offset.from_end { stat.len - value } else { value }
+                if position > MAX_SEEK { return .None }
+                r.position = .Some(position)
+                return .Some(position)
+            }
+            // `/dev/zero` and others like it accept any seek and stay at 0. A pipe refuses to seek.
+            if !is_pipe(fd) { return .Some(0) }
+        }
+        if offset.from_end { return .None }
+        .Some(r.discard(source, value)?)
+    } catch { std.sys.IoError { .. } => .None }
+}
+
+fn is_pipe(fd: std.os.Fd) -> bool needs { std.sys.Fs } {
+    let one = std.bytes.Bytes.new()
+    try {
+        let _ = std.sys.Fs.read_at(fd, 0, 1, mut one)?
+        false
+    } catch {
+        // ESPIPE
+        std.sys.IoError { kind, .. } => kind == std.sys.IoKind.Other { code: 29 },
+    }
+}
+
+/// An error of the operating system, as Rust prints it in a program built with musl.
+fn io_message(kind: std.sys.IoKind) -> str {
+    let (text, code): (str, i32) = match kind {
+        .NotPermitted => ("Operation not permitted", 1),
+        .NotFound => ("No such file or directory", 2),
+        .WouldBlock => ("Resource temporarily unavailable", 11),
+        .Denied => ("Permission denied", 13),
+        .Exists => ("File exists", 17),
+        .NotDir => ("Not a directory", 20),
+        .IsDir => ("Is a directory", 21),
+        .Invalid => ("Invalid argument", 22),
+        .BrokenPipe => ("Broken pipe", 32),
+        .NotEmpty => ("Directory not empty", 39),
+        .TimedOut => ("Operation timed out", 110),
+        .UnexpectedEof => return "failed to fill whole buffer",
+        .Other { code } => (match code {
+            5 => "I/O error",
+            6 => "No such device or address",
+            9 => "Bad file descriptor",
+            12 => "Out of memory",
+            16 => "Resource busy",
+            19 => "No such device",
+            23 => "Too many open files in system",
+            24 => "No file descriptors available",
+            26 => "Text file busy",
+            27 => "File too large",
+            28 => "No space left on device",
+            29 => "Invalid seek",
+            30 => "Read-only file system",
+            36 => "Filename too long",
+            40 => "Symbolic link loop",
+            75 => "Value too large for data type",
+            95 => "Not supported",
+            116 => "Stale file handle",
+            121 => "Remote I/O error",
+            122 => "Quota exceeded",
+            123 => "No medium found",
+            124 => "Wrong medium type",
+            126 => "Required key not available",
+            _ => "No error information",
+        }, code),
+    }
+    "$text (os error $code)"
+}
+
+/// hexyl ends quietly when nobody reads its output any more.
+fn io_failed(kind: std.sys.IoKind) -> Stop {
+    if kind is .BrokenPipe { return Stop { code: 0, message: "" } }
+    failed(io_message(kind), [])
+}

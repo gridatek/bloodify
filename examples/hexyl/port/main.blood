@@ -1,0 +1,213 @@
+namespace hexyl
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty } { run() }
+
+/// The whole program. It is apart from `main` because a test helper may not call `main`.
+pub fn run() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty } {
+    try {
+        hexyl()?
+        0
+    } catch {
+        Stop { code, message } => {
+            let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(message)
+            code
+        },
+    }
+}
+
+/// Not hexyl's own help, which this port leaves out.
+const HELP: str = "A command-line hex viewer
+
+Usage: hexyl [OPTIONS] [FILE]
+
+Options:
+  -n, --length <N>                Only read N bytes [aliases: -c, --bytes]
+  -s, --skip <N>                  Skip the first N bytes, or seek from the end if negative
+      --block-size <SIZE>         Size of the `block` unit [default: 512]
+  -v, --no-squeezing              Show every line, also repeated ones
+      --color <WHEN>              always, auto, never, force
+      --border <STYLE>            unicode, ascii, none
+  -p, --plain                     Only the bytes: no characters, position, border or color
+      --no-characters             Hide the characters
+  -C, --characters                Show the characters
+      --character-table <FORMAT>  default, ascii, codepage-1047, codepage-437, braille
+      --color-scheme <FORMAT>     default, gradient
+  -P, --no-position               Hide the position
+  -o, --display-offset <N>        Add N to the position
+      --panels <N>                Number of hex panels, or auto
+  -g, --group-size <N>            1, 2, 4, 8
+      --endianness <FORMAT>       little, big
+  -b, --base <B>                  binary, octal, decimal, hexadecimal
+      --terminal-width <N>        Use as many panels as fit in N columns
+      --print-color-table         Show the color of each type of byte
+  -i, --include                   Print a C include file
+  -h, --help                      Print help
+  -V, --version                   Print version
+"
+
+/// Print text that hexyl does not report when it cannot write it.
+fn print(text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out_no_sigpipe(text) }
+
+fn hexyl() needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty } fails { Stop } {
+    let args: Vec<std.bytes.Bytes> = []
+    while std.sys.Env.arg_bytes(args.len()) is .Some(arg) { args.push(move arg) }
+    match move parse_args(args)? {
+        .Help => print(HELP),
+        .Version => print("hexyl 0.17.0\n"),
+        .Run { options } => {
+            if options.has(.PrintColorTable) {
+                print(color_table()?)
+                return
+            }
+            if options.has(.Completion) { fail Stop { code: 1, message: "hexyl: this port has no --completion\n" } }
+            let source = open_source(options.file)?
+            defer close_source(move source)
+            view_source(source, options)?
+        },
+    }
+}
+
+fn open_source(file: Option<std.bytes.Bytes>) -> Source needs { std.sys.Fs } fails { Stop } {
+    let .Some(raw) = file else { return .Stdin }
+    let path = std.path.OsPath.from_bytes(raw)
+    if path.is_dash() { return .Stdin }
+    let is_dir = try { std.sys.Fs.stat_follow_os(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+    if is_dir { fail failed("'${std.text.from_utf8_lossy(raw)}' is a directory.", []) }
+    try { .File { fd: std.sys.Fs.open_os(path, .Read)? } } catch { std.sys.IoError { kind, .. } => fail io_failed(kind) }
+}
+
+/// The size of a block. `.None` when `--block-size` is hexadecimal: hexyl then ends without printing anything.
+fn block_size(text: str) -> Option<i64> fails { Stop } {
+    let not_positive = "block size argument must be positive"
+    try {
+        if parse_hex(text)? is .Some(size) {
+            if size < 1 { fail bad(not_positive) }
+            return .None
+        }
+        let (n, unit) = parse_number_and_unit(text)?
+        let .Some(size) = unit else { fail bad("can not use 'block(s)' as a unit to specify block size") }
+        let bytes = multiply(n, size)?
+        if bytes < 1 { fail bad(not_positive) }
+        .Some(bytes)
+    } catch { BadCount { messages } => fail failed(messages[0], messages.view_of()[1..]) }
+}
+
+fn bad_count(option: str, value: str, error: BadCount) -> Stop {
+    failed("failed to parse `--$option` arg ${debug_str(value)} as byte count", error.messages)
+}
+
+fn parse_base(s: str) -> Base fails { Stop } {
+    let number: Option<u64> = try { .Some(parse_unsigned(s, 255)?) } catch { BadInteger { .. } => .None }
+    if number is .Some(n) {
+        return match n {
+            2 => .Binary,
+            8 => .Octal,
+            10 => .Decimal,
+            16 => .Hexadecimal,
+            _ => fail failed("The number provided is not a valid base. Valid bases are 2, 8, 10, and 16.", []),
+        }
+    }
+    match s {
+        "b" | "bin" | "binary" => .Binary,
+        "o" | "oct" | "octal" => .Octal,
+        "d" | "dec" | "decimal" => .Decimal,
+        "x" | "hex" | "hexadecimal" => .Hexadecimal,
+        _ => fail failed("The base provided is not valid. Valid bases are \"b\", \"o\", \"d\", and \"x\".", []),
+    }
+}
+
+/// The width of the terminal that stdout, stderr or stdin is, or 80.
+fn terminal_width() -> u64 needs { std.sys.Fs, std.sys.Stdio, std.sys.Tty } {
+    for (number, path) in [(1i32, "/dev/stdout"), (2, "/dev/stderr"), (0, "/dev/stdin")] {
+        if !std.sys.Stdio.is_tty(number) { continue }
+        let columns: u64 = try {
+            let fd = std.sys.Fs.open(path, .ReadNonBlock)?
+            defer std.sys.Fs.close_quiet(move fd)
+            let size = std.sys.Tty.winsize(fd)?
+            if size.rows > 0 { size.cols.to_u64() } else { 0 }
+        } catch { std.sys.IoError { .. } => 0 }
+        if columns > 0 { return columns }
+    }
+    80
+}
+
+/// How many panels fit in `width` columns, at least one.
+fn panels_in(width: u64, base: Base, group_size: u64, show_position: bool, show_characters: bool) -> u64 {
+    let offset: u64 = if show_position { 10 } else { 1 }
+    let column = 8 / group_size * (base.digits() * group_size + 1) + 2 + (if show_characters { 8 } else { 0 })
+    if width < offset { return 1 }
+    std.num.max(1, (width - offset) / column)
+}
+
+/// The name that `--include` declares, before its other characters become `_`. `.None` on stdin.
+fn include_name(file: Option<std.bytes.Bytes>) -> Option<str> {
+    let .Some(raw) = file else { return .None }
+    let path = std.path.OsPath.from_bytes(raw)
+    if path.is_dash() { return .Some("stdin") }
+    let .Some(name) = path.file_name() else { return .Some("file") }
+    try { .Some(std.text.from_utf8_slice(name)?) } catch { std.Malformed { .. } => .Some("file") }
+}
+
+/// Check the values in the order that hexyl does, and print the input.
+fn view_source(source: Source, o: Options) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty } fails { Stop } {
+    let .Some(block) = block_size(o.block_size)? else { return }
+    let reader = Reader {}
+    let skipped: u64 = 0
+    if o.skip is .Some(text) {
+        let offset = try { parse_offset(text, block)? } catch { BadCount { messages } => fail bad_count("skip", text, .{ messages }) }
+        let .Some(position) = reader.skip(source, offset) else {
+            fail failed("Failed to jump to the desired input position. This could be caused by a negative offset that is too large or by an input that is not seek-able (e.g. if the input comes from a pipe).", [])
+        }
+        skipped = position
+    }
+    if o.length is .Some(text) {
+        reader.left = try { parse_count(text, block)? } catch { BadCount { messages } => fail bad_count("length", text, .{ messages }) }
+    }
+    let show_color = match o.color {
+        .Never => false,
+        .Force => true,
+        .Always => std.sys.Env.var_bytes("NO_COLOR").is_none(),
+        .Auto => std.sys.Env.var_bytes("NO_COLOR").is_none() && supports_color(),
+    }
+    let show_characters = !o.has(.NoCharacters) && !o.has(.Plain)
+    let show_position = !o.has(.NoPosition) && !o.has(.Plain)
+    let display_offset = try { parse_count(o.display_offset, block)? } catch {
+        BadCount { messages } => fail bad_count("display-offset", o.display_offset, .{ messages }),
+    }
+    let base = parse_base(o.base)?
+    let panels: u64 = if o.panels is .Some(text) && text != "auto" {
+        let n = try { parse_u64(text)? } catch { BadInteger { why } => fail bad_panels(text, why) }
+        if n == 0 { fail bad_panels(text, "number would be zero for non-zero type") }
+        n
+    } else if o.terminal_width is .Some(width) {
+        panels_in(width, base, o.group_size, show_position, show_characters)
+    } else {
+        let fit = panels_in(terminal_width(), base, o.group_size, show_position, show_characters)
+        if o.panels.is_some() { fit } else { std.num.min(2, fit) }
+    }
+    let include = o.has(.Include)
+    let p = Printer {
+        display_offset: skipped + display_offset,
+        show_color: show_color && !include,
+        show_characters,
+        show_position,
+        border: o.border,
+        panels,
+        group_size: o.group_size,
+        base_digits: base.digits(),
+        little_endian: o.little_endian,
+        squeezer: if o.has(.NoSqueezing) { .Disabled } else { .Ignore },
+        palette: if show_color && !include { palette(o.gradient)? } else { Palette { offset: "", bytes: [], same_as: [] } },
+        hex: [],
+        characters: [],
+    }
+    for i in 0u64..256 {
+        p.hex.push(digits_of(i.to_u8(), if include { .Hexadecimal } else { base }))
+        p.characters.push(character_of(i.to_u8(), o.character_table))
+    }
+    if include { p.print_include(source, mut reader, include_name(o.file))? } else { p.print_all(source, mut reader)? }
+}
+
+fn bad_panels(value: str, why: str) -> Stop {
+    failed("failed to parse `--panels` arg ${debug_str(value)} as unsigned nonzero integer", [why.clone()])
+}

@@ -1,0 +1,270 @@
+namespace hexyl
+
+/// The program ends here: what to write on stderr, and the exit code.
+pub struct Stop { code: u8, message: str }
+
+@derive(Copy, Eq) enum Opt {
+    Length, Skip, BlockSize, NoSqueezing, Color, Border, Plain, NoCharacters, Characters, CharacterTable, ColorScheme,
+    NoPosition, DisplayOffset, Panels, GroupSize, Endianness, LittleEndian, Base, TerminalWidth, PrintColorTable,
+    Include, Completion, Help, Version,
+}
+
+@derive(Copy, Eq) enum ColorWhen { Always, Auto, Never, Force }
+@derive(Copy, Eq) enum BorderStyle { Unicode, Ascii, None }
+@derive(Copy, Eq) enum CharacterTable { Default, Ascii, Cp1047, Cp437, Braille }
+
+/// The command line, with the values that clap checks already parsed.
+struct Options {
+    /// What was given, in order. An option that a later one overrides is removed.
+    given: Vec<Opt>,
+    file: Option<std.bytes.Bytes>,
+    length: Option<str>,
+    skip: Option<str>,
+    block_size: str,
+    color: ColorWhen,
+    border: BorderStyle,
+    character_table: CharacterTable,
+    gradient: bool,
+    display_offset: str,
+    panels: Option<str>,
+    group_size: u64,
+    little_endian: bool,
+    base: str,
+    terminal_width: Option<u64>,
+}
+
+enum Command { Run { options: Options }, Help, Version }
+
+fn usage(message: str) -> Stop {
+    Stop { code: 2, message: "error: $message\n\nFor more information, try '--help'.\n" }
+}
+
+fn long_option(name: [u8]) -> Option<Opt> {
+    let text = try { std.text.from_utf8_slice(name)? } catch { std.Malformed { .. } => { return .None } }
+    match text {
+        "length" | "bytes" => .Some(.Length),
+        "skip" => .Some(.Skip),
+        "block-size" => .Some(.BlockSize),
+        "no-squeezing" => .Some(.NoSqueezing),
+        "color" => .Some(.Color),
+        "border" => .Some(.Border),
+        "plain" => .Some(.Plain),
+        "no-characters" => .Some(.NoCharacters),
+        "characters" => .Some(.Characters),
+        "character-table" => .Some(.CharacterTable),
+        "color-scheme" => .Some(.ColorScheme),
+        "no-position" => .Some(.NoPosition),
+        "display-offset" => .Some(.DisplayOffset),
+        "panels" => .Some(.Panels),
+        "group-size" | "groupsize" => .Some(.GroupSize),
+        "endianness" => .Some(.Endianness),
+        "base" => .Some(.Base),
+        "terminal-width" => .Some(.TerminalWidth),
+        "print-color-table" => .Some(.PrintColorTable),
+        "include" => .Some(.Include),
+        "completion" => .Some(.Completion),
+        "help" => .Some(.Help),
+        "version" => .Some(.Version),
+        _ => .None,
+    }
+}
+
+fn short_option(letter: u8) -> Option<Opt> {
+    match letter {
+        'n' | 'c' | 'l' => .Some(.Length),
+        's' => .Some(.Skip),
+        'v' => .Some(.NoSqueezing),
+        'p' => .Some(.Plain),
+        'C' => .Some(.Characters),
+        'P' => .Some(.NoPosition),
+        'o' => .Some(.DisplayOffset),
+        'g' => .Some(.GroupSize),
+        'e' => .Some(.LittleEndian),
+        'b' => .Some(.Base),
+        'i' => .Some(.Include),
+        'h' => .Some(.Help),
+        'V' => .Some(.Version),
+        _ => .None,
+    }
+}
+
+fn takes_value(opt: Opt) -> bool {
+    match opt {
+        .NoSqueezing | .Plain | .NoCharacters | .Characters | .NoPosition | .LittleEndian | .PrintColorTable | .Include | .Help
+            | .Version => false,
+        _ => true,
+    }
+}
+
+fn Options.has(o: Options, opt: Opt) -> bool { o.given.contains(opt) }
+
+/// Note that `opt` was given. Two options that override each other leave only the last one.
+fn Options.give(mut o: Options, opt: Opt) fails { Stop } {
+    if o.given.contains(opt) { fail usage("an argument cannot be used multiple times") }
+    let other: Option<Opt> = match opt {
+        .NoCharacters => .Some(.Characters),
+        .Characters => .Some(.NoCharacters),
+        .Endianness => .Some(.LittleEndian),
+        .LittleEndian => .Some(.Endianness),
+        _ => .None,
+    }
+    if other is .Some(gone) { o.given.retain({ x => x != gone }) }
+    o.given.push(opt)
+}
+
+fn Options.set(mut o: Options, opt: Opt, raw: [u8]) fails { Stop } {
+    o.give(opt)?
+    let value = try { std.text.from_utf8_slice(raw)? } catch {
+        std.Malformed { .. } => fail usage("invalid UTF-8 was detected in one or more arguments"),
+    }
+    let bad = usage("invalid value ${debug_str(value)}")
+    match opt {
+        .Length => { o.length = .Some(value) },
+        .Skip => { o.skip = .Some(value) },
+        .BlockSize => { o.block_size = value },
+        .DisplayOffset => { o.display_offset = value },
+        .Panels => { o.panels = .Some(value) },
+        .Base => { o.base = value },
+        .Color => {
+            o.color = match value {
+                "always" => .Always,
+                "auto" => .Auto,
+                "never" => .Never,
+                "force" => .Force,
+                _ => fail bad,
+            }
+        },
+        .Border => {
+            o.border = match value {
+                "unicode" => .Unicode,
+                "ascii" => .Ascii,
+                "none" => .None,
+                _ => fail bad,
+            }
+        },
+        .CharacterTable => {
+            o.character_table = match value {
+                "default" => .Default,
+                "ascii" => .Ascii,
+                "codepage-1047" => .Cp1047,
+                "codepage-437" => .Cp437,
+                "braille" => .Braille,
+                _ => fail bad,
+            }
+        },
+        .ColorScheme => {
+            o.gradient = match value {
+                "default" => false,
+                "gradient" => true,
+                _ => fail bad,
+            }
+        },
+        .GroupSize => {
+            o.group_size = match value {
+                "1" => 1,
+                "2" => 2,
+                "4" => 4,
+                "8" => 8,
+                _ => fail bad,
+            }
+        },
+        .Endianness => {
+            o.little_endian = match value {
+                "little" => true,
+                "big" => false,
+                _ => fail bad,
+            }
+        },
+        .TerminalWidth => {
+            let width = try { parse_u64(value)? } catch { BadInteger { .. } => fail bad }
+            if width == 0 { fail bad }
+            o.terminal_width = .Some(width)
+        },
+        .Completion => match value {
+            "bash" | "elvish" | "fish" | "powershell" | "zsh" => {},
+            _ => fail bad,
+        },
+        _ => {},
+    }
+}
+
+/// Parse the command line as clap does for hexyl.
+fn parse_args(args: Vec<std.bytes.Bytes>) -> Command fails { Stop } {
+    let o = Options {
+        given: [],
+        file: .None,
+        length: .None,
+        skip: .None,
+        block_size: "512",
+        color: .Always,
+        border: .Unicode,
+        character_table: .Default,
+        gradient: false,
+        display_offset: "0",
+        panels: .None,
+        group_size: 1,
+        little_endian: false,
+        base: "hexadecimal",
+        terminal_width: .None,
+    }
+    // An option whose value is the next argument.
+    let pending: Option<Opt> = .None
+    let only_files = false
+    for arg in args {
+        let a = arg.view_of()
+        let is_option = !only_files && a.len() > 1 && a[0] == '-'
+        if is_option && pending.is_some() { fail usage("a value is required for an argument but none was supplied") }
+        if is_option && a[1] == '-' {
+            if a.len() == 2 {
+                only_files = true
+                continue
+            }
+            let equals = std.bytes.find_byte(a, 2, a.len(), '=')
+            let .Some(opt) = long_option(a[2..equals]) else { fail usage("unexpected argument '${std.text.from_utf8_lossy(a)}' found") }
+            if takes_value(opt) {
+                if equals < a.len() { o.set(opt, a[equals + 1..])? } else { pending = .Some(opt) }
+            } else {
+                if equals < a.len() { fail usage("unexpected value for '${std.text.from_utf8_lossy(a[..equals])}' found; no more were expected") }
+                if opt is .Help { return .Help }
+                if opt is .Version { return .Version }
+                o.give(opt)?
+            }
+        } else if is_option {
+            let at: u64 = 1
+            while at < a.len() {
+                let .Some(opt) = short_option(a[at]) else { fail usage("unexpected argument '${std.text.from_utf8_lossy(a)}' found") }
+                at = at + 1
+                if takes_value(opt) {
+                    if at == a.len() {
+                        pending = .Some(opt)
+                    } else {
+                        if a[at] == '=' { at = at + 1 }
+                        o.set(opt, a[at..])?
+                    }
+                    break
+                }
+                if opt is .Help { return .Help }
+                if opt is .Version { return .Version }
+                o.give(opt)?
+            }
+        } else if pending is .Some(opt) {
+            o.set(opt, a)?
+            pending = .None
+        } else {
+            if o.file.is_some() { fail usage("unexpected argument '${std.text.from_utf8_lossy(a)}' found") }
+            if a.len() == 0 { fail usage("a value is required for '[FILE]' but none was supplied") }
+            o.file = .Some(arg.clone())
+        }
+    }
+    if pending.is_some() { fail usage("a value is required for an argument but none was supplied") }
+    if o.has(.TerminalWidth) && o.has(.Panels) { fail usage("the argument '--terminal-width <N>' cannot be used with '--panels <N>'") }
+    if o.has(.Include) && (o.has(.LittleEndian) || o.has(.Endianness)) {
+        fail usage("the argument '--include' cannot be used with '-e' or '--endianness <FORMAT>'")
+    }
+    if o.has(.Plain) {
+        if !o.has(.Color) { o.color = .Never }
+        if !o.has(.Border) { o.border = .None }
+    }
+    if o.has(.LittleEndian) { o.little_endian = true }
+    .Run { options: move o }
+}

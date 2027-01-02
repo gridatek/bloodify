@@ -1,0 +1,43 @@
+namespace hexyl
+
+/// Code page 437, with the graphic versions of 01 to 1F and 7F, and `⋄` for 00. From hexyl's `colors.rs`:
+/// Copyright (c) 2016, Delan Azabani <delan@azabani.com> (ISC license).
+const CP437: [str; 16] = [
+    "⋄☺☻♥♦♣♠•◘○◙♂♀♪♫☼",
+    "►◄↕‼¶§▬↨↑↓→←∟↔▲▼",
+    " !\"#$$%&'()*+,-./",
+    "0123456789:;<=>?",
+    "@ABCDEFGHIJKLMNO",
+    "PQRSTUVWXYZ[\\]^_",
+    "`abcdefghijklmno",
+    "pqrstuvwxyz{|}~⌂",
+    "ÇüéâäàåçêëèïîìÄÅ",
+    "ÉæÆôöòûùÿÖÜ¢£¥₧ƒ",
+    "áíóúñÑªº¿⌐¬½¼¡«»",
+    "░▒▓│┤╡╢╖╕╣║╗╝╜╛┐",
+    "└┴┬├─┼╞╟╚╔╩╦╠═╬╧",
+    "╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀",
+    "αßΓπΣσµτΦΘΩδ∞φε∩",
+    "≡±≥≤⌠⌡÷≈°∙·√ⁿ²■ﬀ",
+]
+
+/// EBCDIC code page 1047, with `.` for what is not printable. From hexyl's `colors.rs`:
+/// Copyright (c) 2016,2024 IBM Corporation and other Contributors (Eclipse Public License v1.0).
+const CP1047: [str; 16] = [
+    "................",
+    "................",
+    "................",
+    "................",
+    " .........$$.<(+|",
+    "&.........!$$*);.",
+    "-/.........,%_>?",
+    "..........:#@'=.",
+    ".abcdefghi.{.(+.",
+    ".jklmnopqr.}.)..",
+    ".~stuvwxyz......",
+    "..........[]...-",
+    "{ABCDEFGHI......",
+    "}JKLMNOPQR......",
+    "..STUVWXYZ......",
+    "0123456789......",
+]
